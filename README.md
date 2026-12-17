@@ -13,6 +13,22 @@
 
 ## Özellikler
 
+### 🧃 Kartlı panel
+<img src="docs/panel.png" width="320" align="right" alt="Amper paneli">
+
+- Büyük şarj yüzdesi, **tam dolmasına / kalan süre**, parlayan şarj çubuğu ve üzerinde uyarı eşikleri
+- **Şarj duraklatıldı** algısı (macOS şarj limiti / optimize şarj) → tıklayınca macOS Pil ayarları
+- Panelden açılıp kapatılan **şarj limiti hatırlatıcısı** (%60–95)
+- Açılır kartlar: **Pil Bilgileri**, **Yoğun Enerji Kullanan Uygulamalar**, **Bağlı Cihazlar** (AirPods vb.), **Şarj Geçmişi**
+- Alt menü: Ayarlar, Pil Ayarları, **Düşük Güç Modu** anahtarı, geri bildirim, çıkış
+
+### 🎨 Özelleştirme
+- Panel **vurgu rengi** (seviyeye göre veya 6 renk) ve **tema** (sistem / koyu / açık)
+- Hangi bölümlerin görüneceği ve hangilerinin açık başlayacağı
+- Menü çubuğu ikonu için stil, renk modu ve eşikler (aşağıda)
+
+<br clear="right">
+
 ### 🔋 Daha iyi bir menü çubuğu ikonu
 - **4 stil:** yüzde pilin içinde · pil + yüzde · yalnızca pil · yalnızca yüzde
 - **3 renk modu:** akıllı (yalnızca düşük seviyede ve şarjda renkli) · her zaman renkli · tek renk
@@ -24,14 +40,22 @@
 |---|---|
 | ![Açık menü çubuğu](docs/menubar-light.png) | ![Koyu menü çubuğu](docs/menubar-dark.png) |
 
-### 🔔 Özel pil uyarıları
-İstediğiniz kadar kural ekleyin, her biri için sesi açıp kapatın:
-- Pil **%X'in altına düşünce** (ör. %20 ve %10)
-- Şarj **%X'e ulaşınca** (ör. pil ömrü için %80'de şarj aletini çıkarın)
-- Şarj aleti **takılınca / çıkarılınca**
-- **Tamamen şarj olunca**
+### 🔔 Şarj bildirimleri ve uyarılar
+İstediğiniz kadar kural ekleyin. Her kural için:
+- **Ses** (macOS sistem sesleri veya sessiz)
+- **Stil:** bildirim, ekranın üstünde büyük uyarı kartı ya da ikisi
+- **Tekrar:** durum sürdükçe 2–30 dakikada bir hatırlat
 
-Seviye uyarıları her eşik geçişinde yalnızca bir kez gelir; durum düzelince yeniden kurulur.
+Uyarı türleri:
+- Pil **%X altına düşünce** · Şarj **%X limitine ulaşınca**
+- Şarj aleti **takılınca** (dolmasına kalan süre + adaptör gücüyle) / **çıkarılınca** (kalan süreyle)
+- **Tamamen şarj olunca** · **Şarj duraklatılınca**
+- **Bağlı cihazın** (AirPods, Magic Mouse/Keyboard…) pili **%X altına düşünce**
+- Pil **X °C üstüne ısınınca** · Pil **sağlığı %X altına düşünce**
+
+| Uyarı ayarları | Ekran uyarısı |
+|---|---|
+| ![Uyarılar](docs/alerts.png) | ![Ekran uyarısı](docs/hud.png) |
 
 ### ❤️ Pil sağlığı takibi
 - Azami kapasite (% ve mAh), tasarım kapasitesi, döngü sayısı (ör. `87 / 1000`), durum
@@ -82,6 +106,13 @@ Menü çubuğu ikon tablosunu yeniden üretmek için:
 ```bash
 swift build && .build/debug/Amper --snapshot docs
 ```
+
+## Bilinen sınırlamalar
+
+- **Şarjı durdurma / "bir kerelik %100'e şarj et"** gibi şarj kontrolü için SMC'ye yönetici yetkisiyle yazmak gerekir; Amper şarjı kendisi durdurmaz. macOS'un kendi şarj limitini (Sistem Ayarları → Pil) algılar ve gösterir.
+- **iPhone** ve **Logitech** gibi üçüncü taraf cihazların pil seviyesi macOS'un herkese açık arayüzlerinden okunamaz; bu cihazlar "pil bilgisi yok" olarak listelenir.
+- Bazı Mac'ler pil sıcaklığını bildirmez; o durumda sıcaklık satırı ve uyarısı devre dışı kalır.
+- **Düşük Güç Modu** anahtarı macOS'un yönetici parolası penceresini açar.
 
 ## Lisans
 

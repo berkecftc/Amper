@@ -1,81 +1,38 @@
 import SwiftUI
 import Charts
 
-extension BatteryInfo {
-    var accent: Color {
-        if isCharging || isPluggedIn { return .green }
-        if level <= 10 { return .red }
-        if level <= 20 { return .orange }
-        return .green
-    }
-}
-
-/// Büyük, yatay pil göstergesi.
-struct BigBatteryView: View {
+/// Pil sağlığı özeti: yüzde, durum etiketi, çubuk, döngü ve kapasite.
+struct HealthSummary: View {
     let info: BatteryInfo
 
     var body: some View {
-        HStack(spacing: 3) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(.secondary.opacity(0.5), lineWidth: 2)
-                GeometryReader { geo in
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(info.accent.gradient)
-                        .frame(width: max(6, (geo.size.width) * CGFloat(info.level) / 100))
-                }
-                .padding(5)
-                if info.isCharging || info.isPluggedIn {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .shadow(radius: 2)
-                        .frame(maxWidth: .infinity)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(info.healthPercent.map { String(format: "%%%.1f", $0) } ?? "—")
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .monospacedDigit()
+                Text("azami kapasite")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Chip(text: info.conditionText, tint: conditionColor)
             }
-            .frame(width: 92, height: 42)
-            RoundedRectangle(cornerRadius: 2)
-                .fill(.secondary.opacity(0.5))
-                .frame(width: 4, height: 14)
+            if let h = info.healthPercent {
+                Capsule().fill(Color.primary.opacity(0.08)).frame(height: 6)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(conditionColor.gradient).frame(width: g.size.width * h / 100)
+                        }
+                    }
+            }
         }
-        .animation(.easeInOut, value: info.level)
     }
-}
 
-struct StatTile: View {
-    let symbol: String
-    let title: String
-    let value: String
-    var tint: Color = .secondary
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol)
-                .font(.caption)
-                .foregroundStyle(tint)
-            Text(value)
-                .font(.system(.body, design: .rounded).weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-struct Card<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            content
+    private var conditionColor: Color {
+        switch info.conditionText {
+        case "Normal": .green
+        case "Bilinmiyor": .secondary
+        case "Servis Önerilir": .orange
+        default: .red
         }
     }
 }

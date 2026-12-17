@@ -2,16 +2,20 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let settings = AppSettings()
     let monitor = BatteryMonitor()
     let history = HistoryStore()
     let alerts = AlertManager()
+    let energy = EnergyMonitor()
+    let devices = DeviceMonitor()
 
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
     private var appearanceObservation: NSKeyValueObservation?
+    private var deviceTimer: Timer?
+    private var energyTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -27,8 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let hosting = NSHostingController(rootView: PopoverView(
-            monitor: monitor,
-            history: history,
+            monitor: monitor, history: history, energy: energy, devices: devices,
+            settings: settings, alerts: alerts,
             openSettings: { [weak self] in self?.showSettings() },
             quit: { NSApp.terminate(nil) }
         ))
@@ -36,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = hosting
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
 
         monitor.onUpdate = { [weak self] info in
             guard let self else { return }
@@ -43,10 +48,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.alerts.evaluate(info)
             self.updateIcon()
         }
-        settings.onChange = { [weak self] in self?.updateIcon() }
+        devices.onUpdate = { [weak self] list in self?.alerts.evaluateDevices(list) }
+        settings.onChange = { [weak self] in self?.applySettings() }
 
         alerts.requestAuthorization()
+        applySettings()
         monitor.start()
+        devices.refresh()
+
+        // Bağlı cihazların pili yavaş değişir; arka planda 2 dakikada bir yeterli.
+        deviceTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.devices.refresh() }
+        }
+
+        // Geliştirme/deneme için başlatma seçenekleri
+        if CommandLine.arguments.contains("--open-settings") { showSettings() }
+        if CommandLine.arguments.contains("--test-alert") { alerts.sendTest(style: .both) }
+        if CommandLine.arguments.contains("--open-panel") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, let button = self.statusItem.button else { return }
+                self.openPopover(from: button)
+            }
+        }
+    }
+
+    private func applySettings() {
+        alerts.criticalLevel = settings.criticalLevel
+        popover.appearance = switch settings.panelAppearance {
+        case .system: nil
+        case .dark: NSAppearance(named: .darkAqua)
+        case .light: NSAppearance(named: .aqua)
+        }
+        updateIcon()
     }
 
     func updateIcon() {
@@ -64,12 +97,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            monitor.refresh()
-            NSApp.activate()
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            openPopover(from: sender)
         }
     }
+
+    private func openPopover(from button: NSStatusBarButton) {
+        monitor.refresh()
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    // MARK: NSPopoverDelegate
+
+    func popoverWillShow(_ notification: Notification) {
+        if settings.devicesExpanded { devices.refresh() }
+        if settings.energyExpanded { energy.refresh() }
+        energyTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.settings.energyExpanded else { return }
+                self.energy.refresh()
+            }
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        energyTimer?.invalidate()
+        energyTimer = nil
+    }
+
+    // MARK: Menü ve ayarlar
 
     private func showContextMenu() {
         let menu = NSMenu()

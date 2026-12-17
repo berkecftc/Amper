@@ -98,6 +98,9 @@ final class BatteryMonitor {
         if let t = number("Temperature") ?? number("VirtualTemperature"), t != 0 { info.temperature = Double(t) / 100 }
         if let v = number("Voltage") { info.voltage = Double(v) / 1000 }
         if let a = number("Amperage") ?? number("InstantAmperage") { info.amperage = Double(a) / 1000 }
+        if let charger = reg["ChargerData"] as? [String: Any], let r = charger["NotChargingReason"] as? NSNumber {
+            info.notChargingReason = r.intValue
+        }
         info.serial = (reg["Serial"] ?? reg["BatterySerialNumber"]) as? String
 
         if !info.hasBattery, (reg["BatteryInstalled"] as? Bool) == true { info.hasBattery = true }

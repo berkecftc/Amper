@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `Amper --snapshot <klasör>`: menü çubuğu ikonlarını ve paneli PNG olarak kaydeder
+/// `Amper --snapshot <klasör>`: menü çubuğu ikon tablosunu PNG olarak kaydeder
 /// (README ekran görüntüleri ve görsel kontrol için).
 @MainActor
 enum Snapshot {
@@ -57,21 +57,6 @@ enum Snapshot {
             write(rep, to: dir.appendingPathComponent("menubar-\(dark ? "dark" : "light").png"))
         }
 
-        // 2) Panel görünümü
-        let monitor = BatteryMonitor()
-        monitor.refresh()
-        let history = HistoryStore()
-        history.record(monitor.info)
-        for dark in [false, true] {
-            let view = PopoverView(monitor: monitor, history: history, openSettings: {}, quit: {})
-                .background(Color(nsColor: .windowBackgroundColor))
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            if let cg = renderer.cgImage {
-                write(NSBitmapImageRep(cgImage: cg), to: dir.appendingPathComponent("popover-\(dark ? "dark" : "light").png"))
-            }
-        }
         print("Anlık görüntüler kaydedildi: \(dir.path)")
     }
 

@@ -6,19 +6,29 @@ struct SettingsView: View {
     @Bindable var alerts: AlertManager
     let monitor: BatteryMonitor
     let history: HistoryStore
+    @State private var tab = SettingsView.initialTab
+
+    /// `--settings-tab N` ile belirli bir sekmeyle açılır (deneme için).
+    private static var initialTab: Int {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--settings-tab"), i + 1 < args.count else { return 0 }
+        return Int(args[i + 1]) ?? 0
+    }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralTab(settings: settings, alerts: alerts, history: history)
-                .tabItem { Label("Genel", systemImage: "gearshape") }
+                .tabItem { Label("Genel", systemImage: "gearshape") }.tag(0)
             MenuBarTab(settings: settings, monitor: monitor)
-                .tabItem { Label("Menü Çubuğu", systemImage: "menubar.rectangle") }
+                .tabItem { Label("Menü Çubuğu", systemImage: "menubar.rectangle") }.tag(1)
+            PanelTab(settings: settings)
+                .tabItem { Label("Panel", systemImage: "rectangle.stack") }.tag(2)
             AlertsTab(alerts: alerts)
-                .tabItem { Label("Uyarılar", systemImage: "bell.badge") }
+                .tabItem { Label("Uyarılar", systemImage: "bell.badge") }.tag(3)
             HealthTab(monitor: monitor, history: history)
-                .tabItem { Label("Sağlık", systemImage: "heart.text.square") }
+                .tabItem { Label("Sağlık", systemImage: "heart.text.square") }.tag(4)
         }
-        .frame(width: 540, height: 480)
+        .frame(width: 620, height: 560)
     }
 }
 
@@ -45,7 +55,8 @@ private struct GeneralTab: View {
                     Text(permissionText).foregroundStyle(alerts.authorization == .authorized ? .green : .orange)
                 }
                 HStack {
-                    Button("Test bildirimi gönder") { alerts.sendTest() }
+                    Button("Test bildirimi gönder") { alerts.sendTest(style: .notification) }
+                    Button("Ekran uyarısını dene") { alerts.sendTest(style: .screen) }
                     if alerts.authorization == .denied {
                         Button("Sistem Ayarları'nı aç") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
@@ -137,6 +148,63 @@ private struct MenuBarTab: View {
     }
 }
 
+// MARK: - Panel
+
+private struct PanelTab: View {
+    @Bindable var settings: AppSettings
+
+    var body: some View {
+        Form {
+            Section("Görünüm") {
+                LabeledContent("Vurgu rengi") {
+                    HStack(spacing: 8) {
+                        ForEach(PanelAccent.allCases) { accent in
+                            Button { settings.accent = accent } label: {
+                                ZStack {
+                                    if accent == .automatic {
+                                        Circle().fill(AngularGradient(colors: [.green, .orange, .red, .green], center: .center))
+                                    } else {
+                                        Circle().fill(accent.color(for: BatteryInfo(), low: 0, critical: 0))
+                                    }
+                                    if settings.accent == accent {
+                                        Circle().strokeBorder(.white, lineWidth: 2).padding(2)
+                                    }
+                                }
+                                .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                            .help(accent.title)
+                        }
+                    }
+                }
+                Picker("Panel teması", selection: $settings.panelAppearance) {
+                    ForEach(PanelAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Şarj çubuğunda uyarı eşiklerini göster", isOn: $settings.showThresholdTicks)
+            }
+            Section("Bölümler") {
+                Toggle(isOn: $settings.showInfoSection) { Label("Pil Bilgileri", systemImage: "info.circle") }
+                Toggle(isOn: $settings.showEnergySection) { Label("Yoğun Enerji Kullanan Uygulamalar", systemImage: "bolt.circle") }
+                Toggle(isOn: $settings.showDevicesSection) { Label("Bağlı Cihazlar", systemImage: "airpodspro") }
+                Toggle(isOn: $settings.showHistorySection) { Label("Şarj Geçmişi", systemImage: "chart.xyaxis.line") }
+            }
+            Section {
+                Toggle("Pil Bilgileri", isOn: $settings.infoExpanded)
+                Toggle("Enerji kullanan uygulamalar", isOn: $settings.energyExpanded)
+                Toggle("Bağlı cihazlar", isOn: $settings.devicesExpanded)
+                Toggle("Şarj geçmişi", isOn: $settings.historyExpanded)
+            } header: {
+                Text("Açık başlayan bölümler")
+            } footer: {
+                Text("Paneldeki başlıklara tıklayarak da açıp kapatabilirsiniz; son durum hatırlanır.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 // MARK: - Uyarılar
 
 private struct AlertsTab: View {
@@ -144,26 +212,32 @@ private struct AlertsTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Şarj bildirimleri ve uyarılar")
+                        .font(.headline)
+                    Text("Seviye uyarıları eşik geçildiğinde bir kez gelir; tekrar seçilirse durum sürdükçe hatırlatır. \"Ekranda\" stili, ekranın üstünde büyük bir uyarı kartı gösterir.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 6)
+
                     ForEach($alerts.rules) { $rule in
                         RuleRow(rule: $rule) {
                             alerts.rules.removeAll { $0.id == rule.id }
+                        } test: {
+                            alerts.fire(rule, .init(title: rule.summary, body: "Bu bir deneme uyarısıdır.",
+                                                    symbol: rule.kind.symbol, tint: .systemGreen))
                         }
                     }
                     if alerts.rules.isEmpty {
                         Text("Henüz uyarı yok. Aşağıdan ekleyin.").foregroundStyle(.secondary)
                     }
-                } header: {
-                    Text("Özel pil uyarıları")
-                } footer: {
-                    Text("Seviye uyarıları her eşik geçişinde bir kez gelir; durum düzelince tekrar kurulur.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
+                .padding(20)
             }
-            .formStyle(.grouped)
 
+            Divider()
             HStack {
                 Menu {
                     ForEach(AlertKind.allCases) { kind in
@@ -176,7 +250,8 @@ private struct AlertsTab: View {
                 Spacer()
                 Button("Varsayılanlara dön") { alerts.rules = AlertManager.defaultRules }
             }
-            .padding([.horizontal, .bottom], 20)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
     }
 }
@@ -184,38 +259,80 @@ private struct AlertsTab: View {
 private struct RuleRow: View {
     @Binding var rule: AlertRule
     var delete: () -> Void
+    var test: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Toggle("", isOn: $rule.enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
-            Image(systemName: rule.kind.symbol)
-                .frame(width: 22)
-                .foregroundStyle(rule.enabled ? .green : .secondary)
-            Picker("", selection: $rule.kind) {
-                ForEach(AlertKind.allCases) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 220)
-            if rule.kind.usesThreshold {
-                Stepper(value: $rule.threshold, in: 1...100) {
-                    Text("%\(rule.threshold)").monospacedDigit().frame(width: 40, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Toggle("", isOn: $rule.enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                Image(systemName: rule.kind.symbol)
+                    .frame(width: 22)
+                    .foregroundStyle(rule.enabled ? .green : .secondary)
+                Picker("", selection: $rule.kind) {
+                    ForEach(AlertKind.allCases) { Text($0.title).tag($0) }
                 }
+                .labelsHidden()
+                .fixedSize()
+                .onChange(of: rule.kind) { _, kind in
+                    if !kind.range.contains(rule.threshold) { rule.threshold = kind.defaultThreshold }
+                }
+                if rule.kind.usesThreshold {
+                    Text(rule.kind.unit == "%" ? "%\(rule.threshold)" : "\(rule.threshold) °C")
+                        .font(.system(.body, design: .rounded).weight(.semibold))
+                        .monospacedDigit()
+                        .frame(minWidth: 44, alignment: .trailing)
+                    Stepper("", value: $rule.threshold, in: rule.kind.range).labelsHidden()
+                }
+                Spacer()
+                Button(action: test) { Image(systemName: "play.circle") }
+                    .buttonStyle(.borderless)
+                    .help("Dene")
+                Button(role: .destructive, action: delete) { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+                    .help("Sil")
             }
-            Spacer()
-            Button {
-                rule.playSound.toggle()
-            } label: {
-                Image(systemName: rule.playSound ? "speaker.wave.2.fill" : "speaker.slash")
+
+            HStack(spacing: 16) {
+                option("speaker.wave.2") {
+                    Picker("", selection: $rule.sound) {
+                        Text("Sessiz").tag("")
+                        Divider()
+                        ForEach(AlertManager.availableSounds, id: \.self) { Text($0).tag($0) }
+                    }
+                    .onChange(of: rule.sound) { _, s in
+                        if !s.isEmpty { NSSound(named: NSSound.Name(s))?.play() }
+                    }
+                }
+                option("rectangle.inset.topright.filled") {
+                    Picker("", selection: $rule.style) {
+                        ForEach(AlertStyle.allCases) { Text($0.title).tag($0) }
+                    }
+                }
+                if rule.kind.canRepeat {
+                    option("repeat") {
+                        Picker("", selection: $rule.repeatMinutes) {
+                            ForEach(AlertManager.repeatOptions, id: \.self) { m in
+                                Text(m == 0 ? "Tekrar yok" : "\(m) dk'da bir").tag(m)
+                            }
+                        }
+                    }
+                }
+                Spacer()
             }
-            .buttonStyle(.borderless)
-            .help(rule.playSound ? "Sesli" : "Sessiz")
-            Button(role: .destructive, action: delete) {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .help("Sil")
+            .controlSize(.small)
+            .padding(.leading, 64)
         }
-        .opacity(rule.enabled ? 1 : 0.6)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .opacity(rule.enabled ? 1 : 0.55)
+    }
+
+    private func option<P: View>(_ symbol: String, @ViewBuilder picker: () -> P) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+            picker().labelsHidden().fixedSize()
+        }
     }
 }
 

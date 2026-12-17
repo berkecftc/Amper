@@ -32,6 +32,15 @@ struct BatteryInfo: Equatable {
     var condition: String?
     var serial: String?
     var lowPowerMode = false
+    /// Adaptör takılıyken şarjın neden durduğu (0 = durmadı).
+    var notChargingReason: Int?
+
+    /// Adaptör takılı, pil dolu değil ama şarj olmuyor (ör. macOS şarj limiti / optimize şarj).
+    var isChargingPaused: Bool {
+        isPluggedIn && !isCharging && !isCharged && level < 100
+    }
+
+    var isFull: Bool { isPluggedIn && (isCharged || level >= 100) && !isCharging }
 
     /// Tasarım kapasitesine göre azami kapasite yüzdesi.
     var healthPercent: Double? {
@@ -69,7 +78,7 @@ struct BatteryInfo: Equatable {
             return "Şarj oluyor"
         }
         if isPluggedIn {
-            return isCharged || level >= 100 ? "Tamamen şarjlı" : "Adaptöre bağlı · şarj beklemede"
+            return isChargingPaused ? "Şarj duraklatıldı · pil korunuyor" : "Tamamen şarjlı"
         }
         if let m = timeToEmpty { return "Pilde · \(Format.duration(m)) kaldı" }
         return "Pilde · süre hesaplanıyor"
