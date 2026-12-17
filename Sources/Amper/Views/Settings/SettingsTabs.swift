@@ -61,61 +61,6 @@ struct GeneralTab: View {
     }
 }
 
-// MARK: - Menü çubuğu
-
-struct MenuBarTab: View {
-    @Bindable var settings: AppSettings
-    let monitor: BatteryMonitor
-
-    var body: some View {
-        Form {
-            Section("Önizleme") {
-                HStack(spacing: 24) {
-                    preview(level: monitor.info.level, charging: monitor.info.isCharging, plugged: monitor.info.isPluggedIn, label: "Şu an")
-                    preview(level: 64, charging: true, plugged: true, label: "Şarjda")
-                    preview(level: max(1, settings.lowLevel - 3), charging: false, plugged: false, label: "Düşük")
-                    preview(level: max(1, settings.criticalLevel - 3), charging: false, plugged: false, label: "Kritik")
-                }
-                .frame(maxWidth: .infinity)
-            }
-            Section("Görünüm") {
-                Picker("Stil", selection: $settings.iconStyle) {
-                    ForEach(IconStyle.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("Renk", selection: $settings.colorMode) {
-                    ForEach(ColorMode.allCases) { Text($0.title).tag($0) }
-                }
-                Toggle("Şarj olurken şimşek göster", isOn: $settings.showChargingBolt)
-                Toggle("Kalan süreyi göster", isOn: $settings.showTimeRemaining)
-                Toggle("Tam şarjlıyken yüzdeyi gizle", isOn: $settings.hidePercentWhenFull)
-            }
-            Section("Renk eşikleri") {
-                Stepper("Düşük (turuncu): %\(settings.lowLevel)", value: $settings.lowLevel, in: 5...50, step: 5)
-                Stepper("Kritik (kırmızı): %\(settings.criticalLevel)", value: $settings.criticalLevel, in: 1...max(1, settings.lowLevel - 1))
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func preview(level: Int, charging: Bool, plugged: Bool, label: String) -> some View {
-        var info = monitor.info
-        info.hasBattery = true
-        info.level = level
-        info.isCharging = charging
-        info.isPluggedIn = plugged
-        info.timeToFull = charging ? 75 : nil
-        info.timeToEmpty = charging ? nil : (info.timeToEmpty ?? 190)
-        let image = MenuBarIconRenderer.image(info: info, options: .init(settings))
-        return VStack(spacing: 6) {
-            Image(nsImage: image)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
 // MARK: - Panel
 
 struct PanelTab: View {

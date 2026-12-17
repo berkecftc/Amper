@@ -1,11 +1,12 @@
-import Foundation
+import AppKit
 import ServiceManagement
 
 enum IconStyle: String, CaseIterable, Identifiable {
-    case percentInside, percentBeside, batteryOnly, percentOnly
+    case pill, percentInside, percentBeside, batteryOnly, percentOnly
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .pill: "Renkli dolu pil"
         case .percentInside: "Yüzde pilin içinde"
         case .percentBeside: "Pil + yüzde"
         case .batteryOnly: "Yalnızca pil"
@@ -24,6 +25,50 @@ enum ColorMode: String, CaseIterable, Identifiable {
         case .monochrome: "Tek renk"
         }
     }
+}
+
+/// Menü çubuğu ikonunun vurgu rengi (şarjda ve "her zaman renkli" modunda).
+enum MenuBarTint: String, CaseIterable, Identifiable {
+    case green, mint, teal, blue, purple, pink, orange, yellow
+    var id: String { rawValue }
+    var color: NSColor {
+        switch self {
+        case .green: .systemGreen
+        case .mint: .systemMint
+        case .teal: .systemTeal
+        case .blue: .systemBlue
+        case .purple: .systemPurple
+        case .pink: .systemPink
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        }
+    }
+    var title: String {
+        switch self {
+        case .green: "Yeşil"
+        case .mint: "Nane"
+        case .teal: "Turkuaz"
+        case .blue: "Mavi"
+        case .purple: "Mor"
+        case .pink: "Pembe"
+        case .orange: "Turuncu"
+        case .yellow: "Sarı"
+        }
+    }
+}
+
+/// Yüzdenin yazılış biçimi.
+enum PercentFormat: String, CaseIterable, Identifiable {
+    case trailing, leading, number
+    var id: String { rawValue }
+    func format(_ value: Int) -> String {
+        switch self {
+        case .trailing: "\(value)%"
+        case .leading: "%\(value)"
+        case .number: "\(value)"
+        }
+    }
+    var title: String { format(79) }
 }
 
 /// Panelin vurgu rengi.
@@ -72,6 +117,17 @@ final class AppSettings {
     var lowLevel: Int { didSet { save("lowLevel", lowLevel) } }
     /// Bu seviyenin altında ikon kırmızı olur.
     var criticalLevel: Int { didSet { save("criticalLevel", criticalLevel) } }
+    var iconTint: MenuBarTint { didSet { save("iconTint", iconTint.rawValue) } }
+    var percentFormat: PercentFormat { didSet { save("percentFormat", percentFormat.rawValue) } }
+    var boldMenuBarText: Bool { didSet { save("boldMenuBarText", boldMenuBarText) } }
+    var showMacBatteryInMenuBar: Bool { didSet { save("showMacBatteryInMenuBar", showMacBatteryInMenuBar) } }
+
+    // Menü çubuğunda bağlı cihazlar
+    var showDevicesInMenuBar: Bool { didSet { save("showDevicesInMenuBar", showDevicesInMenuBar) } }
+    /// Seçilen cihaz adları; boşsa bağlı iPhone'lar otomatik gösterilir.
+    var menuBarDeviceNames: [String] { didSet { save("menuBarDeviceNames", menuBarDeviceNames) } }
+    var deviceShowIcon: Bool { didSet { save("deviceShowIcon", deviceShowIcon) } }
+    var devicesOnLeft: Bool { didSet { save("devicesOnLeft", devicesOnLeft) } }
 
     // Panel
     var accent: PanelAccent { didSet { save("accent", accent.rawValue) } }
@@ -100,13 +156,21 @@ final class AppSettings {
     init() {
         let d = UserDefaults.standard
         func bool(_ key: String, _ fallback: Bool) -> Bool { d.object(forKey: key) as? Bool ?? fallback }
-        iconStyle = IconStyle(rawValue: d.string(forKey: "iconStyle") ?? "") ?? .percentInside
+        iconStyle = IconStyle(rawValue: d.string(forKey: "iconStyle") ?? "") ?? .pill
         colorMode = ColorMode(rawValue: d.string(forKey: "colorMode") ?? "") ?? .smart
         showChargingBolt = bool("showChargingBolt", true)
         showTimeRemaining = bool("showTimeRemaining", false)
         hidePercentWhenFull = bool("hidePercentWhenFull", false)
         lowLevel = d.object(forKey: "lowLevel") as? Int ?? 20
         criticalLevel = d.object(forKey: "criticalLevel") as? Int ?? 10
+        iconTint = MenuBarTint(rawValue: d.string(forKey: "iconTint") ?? "") ?? .green
+        percentFormat = PercentFormat(rawValue: d.string(forKey: "percentFormat") ?? "") ?? .trailing
+        boldMenuBarText = bool("boldMenuBarText", true)
+        showMacBatteryInMenuBar = bool("showMacBatteryInMenuBar", true)
+        showDevicesInMenuBar = bool("showDevicesInMenuBar", true)
+        menuBarDeviceNames = d.stringArray(forKey: "menuBarDeviceNames") ?? []
+        deviceShowIcon = bool("deviceShowIcon", true)
+        devicesOnLeft = bool("devicesOnLeft", true)
 
         accent = PanelAccent(rawValue: d.string(forKey: "accent") ?? "") ?? .automatic
         panelAppearance = PanelAppearance(rawValue: d.string(forKey: "panelAppearance") ?? "") ?? .system
@@ -119,6 +183,25 @@ final class AppSettings {
         energyExpanded = bool("energyExpanded", false)
         devicesExpanded = bool("devicesExpanded", true)
         historyExpanded = bool("historyExpanded", false)
+    }
+
+    /// Menü çubuğunda gösterilecek cihazlar (pil bilgisi olanlar).
+    func menuBarDevices(from list: [ConnectedDevice]) -> [ConnectedDevice] {
+        guard showDevicesInMenuBar else { return [] }
+        let withLevel = list.filter { $0.level != nil }
+        if menuBarDeviceNames.isEmpty {
+            return withLevel.filter { $0.symbol == "iphone" }
+        }
+        return menuBarDeviceNames.compactMap { name in withLevel.first { $0.name == name } }
+    }
+
+    /// Cihaz seçimini değiştirir; ilk değişiklikte otomatik seçimden açık listeye geçilir.
+    func setMenuBarDevice(_ name: String, shown: Bool, available: [ConnectedDevice]) {
+        var names = menuBarDeviceNames.isEmpty ? menuBarDevices(from: available).map(\.name) : menuBarDeviceNames
+        names.removeAll { $0 == name }
+        if shown { names.append(name) }
+        // Boş liste "otomatik" demek; hepsi kapatılırsa ana anahtarı kapat.
+        if names.isEmpty { showDevicesInMenuBar = false } else { menuBarDeviceNames = names }
     }
 
     private func save(_ key: String, _ value: Any) {

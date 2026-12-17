@@ -52,7 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.alerts.evaluate(info)
             self.updateIcon()
         }
-        devices.onUpdate = { [weak self] list in self?.alerts.evaluateDevices(list) }
+        devices.onUpdate = { [weak self] list in
+            self?.alerts.evaluateDevices(list)
+            self?.updateIcon()
+        }
         settings.onChange = { [weak self] in self?.applySettings() }
 
         alerts.requestAuthorization()
@@ -61,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         devices.refresh()
 
         // Bağlı cihazların pili yavaş değişir; arka planda 2 dakikada bir yeterli.
-        deviceTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
+        deviceTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.devices.refresh() }
         }
 
@@ -93,9 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func updateIcon() {
         guard let button = statusItem?.button else { return }
-        button.image = MenuBarIconRenderer.image(info: monitor.info, options: .init(settings))
+        var options = MenuBarIconRenderer.Options(settings)
+        let shown = settings.menuBarDevices(from: devices.devices)
+        options.devices = shown.compactMap { d in d.level.map { .init(symbol: d.symbol, level: $0) } }
+        button.image = MenuBarIconRenderer.image(info: monitor.info, options: options)
         button.imagePosition = .imageOnly
-        button.toolTip = "Amper — %\(monitor.info.level) · \(monitor.info.statusText)"
+        var tip = "Amper — %\(monitor.info.level) · \(monitor.info.statusText)"
+        for d in shown { tip += "\n\(d.name): %\(d.level ?? 0)" }
+        button.toolTip = tip
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {

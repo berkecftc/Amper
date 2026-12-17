@@ -152,7 +152,7 @@ struct SettingsView: View {
         switch navigation.page {
         case .general: GeneralTab(settings: m.settings, alerts: m.alerts, history: m.history)
         case .alerts: AlertsPage(alerts: m.alerts)
-        case .menuBar: MenuBarTab(settings: m.settings, monitor: m.monitor)
+        case .menuBar: MenuBarPage(settings: m.settings, monitor: m.monitor, devices: m.devices)
         case .charging: ChargingPage(chargeLimit: m.chargeLimit, monitor: m.monitor, alerts: m.alerts)
         case .devices: DevicesPage(devices: m.devices, alerts: m.alerts)
         case .panel: PanelTab(settings: m.settings)

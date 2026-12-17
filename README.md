@@ -39,12 +39,16 @@
 
 <br clear="right">
 
-### 🔋 Daha iyi bir menü çubuğu ikonu
-- **4 stil:** yüzde pilin içinde · pil + yüzde · yalnızca pil · yalnızca yüzde
-- **3 renk modu:** akıllı (yalnızca düşük seviyede ve şarjda renkli) · her zaman renkli · tek renk
-- Şarj olurken şimşek, isteğe bağlı kalan süre (`1:25`), tam şarjda yüzdeyi gizleme
-- Düşük (turuncu) ve kritik (kırmızı) eşikleri ayarlanabilir
-- Açık/koyu menü çubuğuna otomatik uyum
+### 🔋 Menü çubuğu: Mac pili + iPhone pili
+![Menü çubuğunda iPhone ve Mac pili](docs/menubar-iphone.png)
+
+- **iPhone pilini menü çubuğunda görün** (📱 78%): bağlı iPhone otomatik gösterilir; isterseniz MX Master, AirPods gibi başka cihazları da seçin
+- Cihaz simgesi aç/kapat, Mac pilinin **solunda veya sağında**; düşük cihaz pili turuncu/kırmızı olur
+- **5 stil:** renkli dolu pil · yüzde pilin içinde · pil + yüzde · yalnızca pil · yalnızca yüzde
+- **3 renk modu** (akıllı · her zaman renkli · tek renk) ve **8 vurgu rengi**
+- **Yüzde biçimi:** `79%` · `%79` · `79`, kalın yazı seçeneği
+- Şarj olurken şimşek, isteğe bağlı kalan süre (`1:25`), tam şarjda yüzdeyi gizleme, Mac pilini gizleyip yalnızca cihazları gösterme
+- Düşük (turuncu) ve kritik (kırmızı) eşikleri ayarlanabilir; açık/koyu menü çubuğuna otomatik uyum
 
 | Açık | Koyu |
 |---|---|
@@ -116,7 +120,7 @@ open build/Amper.app
 | `System/BLEBatteryReader.swift` | iPhone ve BLE aksesuarların pilini standart Bluetooth Pil Servisinden (0x180F) okur |
 | `Alerts/AlertManager.swift` | Uyarı kurallarını değerlendirir, `UserNotifications` ile bildirim gönderir |
 | `Alerts/AlertHUD.swift` | Ekran uyarıları (orta / üst / sağ üst) ve kenar parlaması |
-| `MenuBar/MenuBarIconRenderer.swift` | Menü çubuğu ikonunu çizer (metin, dolu kısımda oyularak gösterilir) |
+| `MenuBar/MenuBarIconRenderer.swift` | Menü çubuğu ikonunu çizer: Mac pili stilleri ve bağlı cihaz pilleri |
 | `Views/` | SwiftUI panel ve ayarlar penceresi (Swift Charts ile grafikler) |
 
 Menü çubuğu ikon tablosunu yeniden üretmek için:
