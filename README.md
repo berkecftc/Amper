@@ -19,7 +19,7 @@
 - Büyük şarj yüzdesi, **tam dolmasına / kalan süre**, parlayan şarj çubuğu ve üzerinde uyarı eşikleri
 - **Şarj duraklatıldı** algısı (macOS şarj limiti / optimize şarj) → tıklayınca macOS Pil ayarları
 - Panelden açılıp kapatılan **şarj limiti hatırlatıcısı** (%60–95)
-- Açılır kartlar: **Pil Bilgileri**, **Yoğun Enerji Kullanan Uygulamalar**, **Bağlı Cihazlar** (AirPods vb.), **Şarj Geçmişi**
+- Açılır kartlar: **Pil Bilgileri**, **Yoğun Enerji Kullanan Uygulamalar**, **Bağlı Cihazlar** (iPhone, AirPods, Logitech MX vb.), **Şarj Geçmişi**
 - Alt menü: Ayarlar, Pil Ayarları, **Düşük Güç Modu** anahtarı, geri bildirim, çıkış
 
 ### 🎨 Özelleştirme
@@ -97,6 +97,7 @@ open build/Amper.app
 |---|---|
 | `Battery/BatteryMonitor.swift` | IOKit Power Sources API ve `AppleSmartBattery` kaydından pil verisini okur, değişiklikleri dinler |
 | `Battery/HistoryStore.swift` | Şarj seviyesi örneklerini (7 gün) ve günlük sağlık kayıtlarını saklar |
+| `System/BLEBatteryReader.swift` | iPhone ve BLE aksesuarların pilini standart Bluetooth Pil Servisinden (0x180F) okur |
 | `Alerts/AlertManager.swift` | Uyarı kurallarını değerlendirir, `UserNotifications` ile bildirim gönderir |
 | `MenuBar/MenuBarIconRenderer.swift` | Menü çubuğu ikonunu çizer (metin, dolu kısımda oyularak gösterilir) |
 | `Views/` | SwiftUI panel ve ayarlar penceresi (Swift Charts ile grafikler) |
@@ -110,7 +111,7 @@ swift build && .build/debug/Amper --snapshot docs
 ## Bilinen sınırlamalar
 
 - **Şarjı durdurma / "bir kerelik %100'e şarj et"** gibi şarj kontrolü için SMC'ye yönetici yetkisiyle yazmak gerekir; Amper şarjı kendisi durdurmaz. macOS'un kendi şarj limitini (Sistem Ayarları → Pil) algılar ve gösterir.
-- **iPhone** ve **Logitech** gibi üçüncü taraf cihazların pil seviyesi macOS'un herkese açık arayüzlerinden okunamaz; bu cihazlar "pil bilgisi yok" olarak listelenir.
+- **Bağlı cihazlar** üç kaynaktan okunur: Bluetooth Pil Servisi (iPhone, Logitech MX ve çoğu BLE fare/klavye), `system_profiler` (AirPods) ve IORegistry (Magic Mouse/Keyboard/Trackpad). İlk açılışta macOS **Bluetooth izni** ister. Pil servisi sunmayan cihazlar "pil bilgisi yok" olarak listelenir.
 - Bazı Mac'ler pil sıcaklığını bildirmez; o durumda sıcaklık satırı ve uyarısı devre dışı kalır.
 - **Düşük Güç Modu** anahtarı macOS'un yönetici parolası penceresini açar.
 

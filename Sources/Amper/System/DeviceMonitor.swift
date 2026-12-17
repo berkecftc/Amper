@@ -19,23 +19,63 @@ final class DeviceMonitor {
     private(set) var lastUpdate: Date?
 
     @ObservationIgnored var onUpdate: (([ConnectedDevice]) -> Void)?
+    /// iPhone ve BLE aksesuarların (ör. MX Master) pili için standart Bluetooth Pil Servisi.
+    @ObservationIgnored private let ble = BLEBatteryReader()
+    @ObservationIgnored private var scanned: [ConnectedDevice] = []
+
+    init() {
+        ble.onChange = { [weak self] in self?.merge() }
+    }
 
     func refresh() {
+        ble.start()
         guard !isLoading else { return }
         isLoading = true
         Task.detached(priority: .utility) {
             let found = Self.readBluetooth() + Self.readHID()
-            var seen = Set<String>()
-            // Pil bilgisi olanlar önce gelsin; aynı ada sahip kayıtlardan bilgisi olanı tut.
-            let sorted = found.sorted { ($0.level != nil ? 0 : 1) < ($1.level != nil ? 0 : 1) }
-            let unique = sorted.filter { seen.insert($0.name).inserted }
             await MainActor.run {
-                self.devices = unique
+                self.scanned = found
                 self.isLoading = false
                 self.lastUpdate = Date()
-                self.onUpdate?(unique)
+                self.merge()
             }
         }
+    }
+
+    /// system_profiler/ioreg sonuçlarını BLE pil okumalarıyla birleştirir.
+    private func merge() {
+        var result: [ConnectedDevice] = scanned.map { d in
+            guard d.level == nil, let level = ble.levels[d.name] else { return d }
+            // Model yalnızca Apple cihazlarını tanımak için; diğerlerinde system_profiler türü daha iyi.
+            let symbol = ble.models[d.name].map(Self.symbol(model:)).flatMap(Self.isApple) ?? d.symbol
+            return ConnectedDevice(name: d.name, symbol: symbol, level: level, detail: d.detail)
+        }
+        for (name, level) in ble.levels where !result.contains(where: { $0.name == name }) {
+            let symbol = ble.models[name].map(Self.symbol(model:)) ?? Self.symbol(name: name, type: "")
+            result.append(ConnectedDevice(name: name, symbol: symbol, level: level, detail: nil))
+        }
+        // Pil bilgisi olanlar önce gelsin; aynı ada sahip kayıtlardan bilgisi olanı tut.
+        var seen = Set<String>()
+        let unique = result
+            .sorted { ($0.level != nil ? 0 : 1) < ($1.level != nil ? 0 : 1) }
+            .filter { seen.insert($0.name).inserted }
+        if unique != devices {
+            devices = unique
+            onUpdate?(unique)
+        }
+    }
+
+    nonisolated private static func isApple(_ symbol: String) -> String? {
+        ["iphone", "ipad", "applewatch", "ipodtouch"].contains(symbol) ? symbol : nil
+    }
+
+    nonisolated private static func symbol(model: String) -> String {
+        let m = model.lowercased()
+        if m.hasPrefix("iphone") { return "iphone" }
+        if m.hasPrefix("ipad") { return "ipad" }
+        if m.hasPrefix("watch") { return "applewatch" }
+        if m.hasPrefix("ipod") { return "ipodtouch" }
+        return symbol(name: model, type: "")
     }
 
     // MARK: - Okuma
