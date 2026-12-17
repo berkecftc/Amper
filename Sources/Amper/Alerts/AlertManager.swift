@@ -7,12 +7,12 @@ enum AlertKind: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .below: "Pil seviyesi düşünce"
-        case .above: "Şarj limitine ulaşınca"
+        case .below: "Düşük pil"
+        case .above: "Şarj seviyesine ulaşınca"
         case .pluggedIn: "Şarj aleti takılınca"
         case .unplugged: "Şarj aleti çıkarılınca"
         case .fullyCharged: "Tamamen şarj olunca"
-        case .chargingPaused: "Şarj duraklatılınca"
+        case .chargingPaused: "Şarj limiti devreye girince"
         case .deviceLow: "Bağlı cihazın pili düşünce"
         case .highTemperature: "Pil ısınınca"
         case .healthBelow: "Pil sağlığı düşünce"
@@ -22,10 +22,10 @@ enum AlertKind: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .below: "battery.25percent"
-        case .above: "battery.75percent"
+        case .above: "battery.100percent.bolt"
         case .pluggedIn: "powerplug.fill"
         case .unplugged: "powerplug"
-        case .fullyCharged: "battery.100percent.bolt"
+        case .fullyCharged: "battery.100percent"
         case .chargingPaused: "leaf.fill"
         case .deviceLow: "airpodspro"
         case .highTemperature: "thermometer.high"
@@ -33,10 +33,21 @@ enum AlertKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    var tint: NSColor {
+        switch self {
+        case .below, .highTemperature: .systemRed
+        case .deviceLow, .healthBelow: .systemOrange
+        case .unplugged: .systemBlue
+        default: .systemGreen
+        }
+    }
+
     var usesThreshold: Bool { [.below, .above, .deviceLow, .highTemperature, .healthBelow].contains(self) }
     var canRepeat: Bool { [.below, .above, .deviceLow, .highTemperature].contains(self) }
     var unit: String { self == .highTemperature ? "°C" : "%" }
     var range: ClosedRange<Int> { self == .highTemperature ? 30...60 : 1...100 }
+
+    func format(_ value: Int) -> String { unit == "%" ? "%\(value)" : "\(value) °C" }
 
     var defaultThreshold: Int {
         switch self {
@@ -50,14 +61,16 @@ enum AlertKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum AlertStyle: String, Codable, CaseIterable, Identifiable {
-    case notification, screen, both
+/// Ekrandaki büyük uyarının yeri.
+enum ScreenPosition: String, Codable, CaseIterable, Identifiable {
+    case none, center, top, topRight
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .notification: "Bildirim"
-        case .screen: "Ekranda"
-        case .both: "İkisi de"
+        case .none: "Kapalı"
+        case .center: "Ekranın ortası"
+        case .top: "Ekranın üstü"
+        case .topRight: "Sağ üst köşe"
         }
     }
 }
@@ -71,19 +84,30 @@ struct AlertRule: Codable, Identifiable, Equatable {
     var sound = "Glass"
     /// Koşul sürerken kaç dakikada bir tekrar edilsin (0 = tekrar yok).
     var repeatMinutes = 0
-    var style: AlertStyle = .notification
+    /// macOS Bildirim Merkezi'ne de gönder.
+    var systemNotification = true
+    /// Ekrandaki büyük uyarının yeri.
+    var screenPosition: ScreenPosition = .none
+    /// Ekranın kenarlarında renkli parlama.
+    var borderGlow = false
+    /// Ekran uyarısı ve parlama kaç saniye kalsın.
+    var duration = 6
 
     init(kind: AlertKind, threshold: Int? = nil, enabled: Bool = true, sound: String = "Glass",
-         repeatMinutes: Int = 0, style: AlertStyle = .notification) {
+         repeatMinutes: Int = 0, systemNotification: Bool = true, screenPosition: ScreenPosition = .none,
+         borderGlow: Bool = false, duration: Int = 6) {
         self.kind = kind
         self.threshold = threshold ?? kind.defaultThreshold
         self.enabled = enabled
         self.sound = sound
         self.repeatMinutes = repeatMinutes
-        self.style = style
+        self.systemNotification = systemNotification
+        self.screenPosition = screenPosition
+        self.borderGlow = borderGlow
+        self.duration = duration
     }
 
-    /// Eski sürümün kayıtlarını da okuyabilmek için alanlar isteğe bağlı çözülür.
+    /// Eski sürümlerin kayıtlarını da okuyabilmek için alanlar isteğe bağlı çözülür.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -96,7 +120,17 @@ struct AlertRule: Codable, Identifiable, Equatable {
             sound = (try c.decodeIfPresent(Bool.self, forKey: .playSound) ?? true) ? "Glass" : ""
         }
         repeatMinutes = try c.decodeIfPresent(Int.self, forKey: .repeatMinutes) ?? 0
-        style = try c.decodeIfPresent(AlertStyle.self, forKey: .style) ?? .notification
+        duration = try c.decodeIfPresent(Int.self, forKey: .duration) ?? 6
+        borderGlow = try c.decodeIfPresent(Bool.self, forKey: .borderGlow) ?? false
+        if let position = try c.decodeIfPresent(ScreenPosition.self, forKey: .screenPosition) {
+            screenPosition = position
+            systemNotification = try c.decodeIfPresent(Bool.self, forKey: .systemNotification) ?? true
+        } else {
+            // 1.1 sürümündeki "style" alanından dönüştür
+            let style = try c.decodeIfPresent(String.self, forKey: .style) ?? "notification"
+            screenPosition = style == "notification" ? .none : .top
+            systemNotification = style != "screen"
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -107,11 +141,26 @@ struct AlertRule: Codable, Identifiable, Equatable {
         try c.encode(enabled, forKey: .enabled)
         try c.encode(sound, forKey: .sound)
         try c.encode(repeatMinutes, forKey: .repeatMinutes)
-        try c.encode(style, forKey: .style)
+        try c.encode(systemNotification, forKey: .systemNotification)
+        try c.encode(screenPosition, forKey: .screenPosition)
+        try c.encode(borderGlow, forKey: .borderGlow)
+        try c.encode(duration, forKey: .duration)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, threshold, enabled, sound, playSound, repeatMinutes, style
+        case systemNotification, screenPosition, borderGlow, duration
+    }
+
+    /// Juicy tarzı özet: "Ekranın ortası • Kenar parlaması • Ses"
+    var effectsSummary: String {
+        var parts: [String] = []
+        if screenPosition != .none { parts.append(screenPosition.title) }
+        if borderGlow { parts.append("Kenar parlaması") }
+        if !sound.isEmpty { parts.append("Ses") }
+        if systemNotification { parts.append("Bildirim") }
+        if repeatMinutes > 0 && kind.canRepeat { parts.append("\(repeatMinutes) dk'da bir") }
+        return parts.isEmpty ? "Sessiz" : parts.joined(separator: " • ")
     }
 
     var summary: String {
@@ -126,12 +175,14 @@ struct AlertRule: Codable, Identifiable, Equatable {
     }
 }
 
-/// Juicy tarzı şarj bildirimleri: kullanıcı tanımlı kuralları değerlendirir,
-/// bildirim ve/veya ekranda büyük uyarı gösterir, istenen sesi çalar.
+/// Juicy tarzı şarj bildirimleri: kullanıcı tanımlı kuralları değerlendirir;
+/// bildirim, ekran uyarısı, kenar parlaması ve ses ile haber verir.
 @MainActor
 @Observable
 final class AlertManager: NSObject {
     var rules: [AlertRule] { didSet { saveRules() } }
+    /// Tüm uyarıların ana anahtarı.
+    var alertsEnabled: Bool { didSet { UserDefaults.standard.set(alertsEnabled, forKey: "alertsEnabled") } }
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
 
     /// Eşik uyarıları bir kez tetiklenir, koşul ortadan kalkınca yeniden kurulur.
@@ -143,15 +194,17 @@ final class AlertManager: NSObject {
         Bundle.main.bundleIdentifier != nil ? UNUserNotificationCenter.current() : nil
 
     static let defaultRules: [AlertRule] = [
-        AlertRule(kind: .below, threshold: 20, sound: "Glass"),
-        AlertRule(kind: .below, threshold: 10, sound: "Sosumi", repeatMinutes: 5, style: .both),
-        AlertRule(kind: .above, threshold: 80, enabled: false, sound: "Hero"),
-        AlertRule(kind: .pluggedIn, sound: "Pop"),
-        AlertRule(kind: .unplugged, enabled: false, sound: ""),
-        AlertRule(kind: .fullyCharged, sound: "Hero"),
-        AlertRule(kind: .chargingPaused, enabled: false, sound: ""),
-        AlertRule(kind: .deviceLow, threshold: 15, sound: "Tink"),
-        AlertRule(kind: .highTemperature, threshold: 40, sound: "Funk"),
+        AlertRule(kind: .below, threshold: 20, sound: "Glass", screenPosition: .top),
+        AlertRule(kind: .below, threshold: 10, sound: "Sosumi", repeatMinutes: 5, screenPosition: .center, borderGlow: true),
+        AlertRule(kind: .below, threshold: 5, sound: "Sosumi", repeatMinutes: 2, screenPosition: .center, borderGlow: true, duration: 10),
+        AlertRule(kind: .above, threshold: 80, enabled: false, sound: "Hero", screenPosition: .top),
+        AlertRule(kind: .pluggedIn, sound: "Pop", systemNotification: false, screenPosition: .topRight, duration: 3),
+        AlertRule(kind: .unplugged, enabled: false, sound: "", systemNotification: false, screenPosition: .topRight, duration: 3),
+        AlertRule(kind: .fullyCharged, sound: "Hero", screenPosition: .top),
+        AlertRule(kind: .chargingPaused, enabled: false, sound: "", screenPosition: .topRight),
+        AlertRule(kind: .deviceLow, threshold: 15, sound: "Tink", screenPosition: .top),
+        AlertRule(kind: .highTemperature, threshold: 40, sound: "Funk", screenPosition: .center, borderGlow: true),
+        AlertRule(kind: .healthBelow, threshold: 80, enabled: false, sound: ""),
     ]
 
     static let availableSounds: [String] = {
@@ -163,16 +216,18 @@ final class AlertManager: NSObject {
     static let repeatOptions = [0, 2, 5, 10, 15, 30]
 
     override init() {
-        // 1.0 kurallarında yeni uyarı türleri yoktu; bir kereliğine yeni varsayılanlara geç.
-        let isCurrent = UserDefaults.standard.integer(forKey: "alertRulesVersion") >= 2
-        if isCurrent, let data = UserDefaults.standard.data(forKey: "alertRules"),
+        let d = UserDefaults.standard
+        // Önceki sürümlerde yeni uyarı türleri/efektleri yoktu; bir kereliğine yeni varsayılanlara geç.
+        let isCurrent = d.integer(forKey: "alertRulesVersion") >= 3
+        if isCurrent, let data = d.data(forKey: "alertRules"),
            let saved = try? JSONDecoder().decode([AlertRule].self, from: data) {
             rules = saved
         } else {
             rules = Self.defaultRules
         }
+        alertsEnabled = d.object(forKey: "alertsEnabled") as? Bool ?? true
         super.init()
-        UserDefaults.standard.set(2, forKey: "alertRulesVersion")
+        d.set(3, forKey: "alertRulesVersion")
         saveRules()
         center?.delegate = self
     }
@@ -191,8 +246,19 @@ final class AlertManager: NSObject {
         }
     }
 
-    func addRule(_ kind: AlertKind) {
-        rules.append(AlertRule(kind: kind))
+    @discardableResult
+    func addRule(_ kind: AlertKind) -> AlertRule {
+        var rule = AlertRule(kind: kind, screenPosition: .top)
+        if kind == .below {
+            // Var olan eşiklerin altında yeni bir eşik öner
+            let used = Set(rules.filter { $0.kind == .below }.map(\.threshold))
+            rule.threshold = [15, 25, 30, 3, 40, 50].first { !used.contains($0) } ?? 15
+        } else if kind == .above {
+            let used = Set(rules.filter { $0.kind == .above }.map(\.threshold))
+            rule.threshold = [80, 90, 100, 70, 60].first { !used.contains($0) } ?? 90
+        }
+        rules.append(rule)
+        return rule
     }
 
     /// Paneldeki eşik çizgileri için etkin seviye eşikleri.
@@ -205,62 +271,61 @@ final class AlertManager: NSObject {
     func evaluate(_ info: BatteryInfo) {
         guard info.hasBattery else { return }
         defer { last = info }
+        guard alertsEnabled else { return }
 
         for rule in rules where rule.enabled {
             switch rule.kind {
             case .below:
                 let active = !info.isPluggedIn && info.level <= rule.threshold
                 check(rule, active: active) {
-                    Alert(title: "Pil azalıyor: %\(info.level)",
-                          body: "Şarj aletini takın." + remaining(info),
-                          symbol: "battery.25percent",
+                    Alert(title: "Pil azalıyor", body: "Şarj aletini takın." + remaining(info),
+                          big: "%\(info.level)", symbol: "battery.25percent",
                           tint: info.level <= criticalLevel ? .systemRed : .systemOrange)
                 }
             case .above:
                 let active = info.isPluggedIn && info.level >= rule.threshold
                 check(rule, active: active) {
-                    Alert(title: "Şarj limitine ulaşıldı: %\(info.level)",
+                    Alert(title: "Şarj %\(rule.threshold) seviyesine ulaştı",
                           body: "Pil ömrünü korumak için şarj aletini çıkarabilirsiniz.",
-                          symbol: "leaf.fill", tint: .systemGreen)
+                          big: "%\(info.level)", symbol: "battery.100percent.bolt", tint: .systemGreen)
                 }
             case .fullyCharged:
                 check(rule, active: info.isFull) {
-                    Alert(title: "Pil tamamen doldu",
-                          body: "%100 · Şarj aletini çıkarabilirsiniz.",
-                          symbol: "battery.100percent", tint: .systemGreen)
+                    Alert(title: "Pil tamamen doldu", body: "Şarj aletini çıkarabilirsiniz.",
+                          big: "%100", symbol: "battery.100percent", tint: .systemGreen)
                 }
             case .chargingPaused:
                 check(rule, active: info.isChargingPaused) {
-                    Alert(title: "Şarj %\(info.level) seviyesinde duraklatıldı",
-                          body: "macOS pili korumak için şarjı durdurdu.",
-                          symbol: "leaf.fill", tint: .systemGreen)
+                    Alert(title: "Şarj limiti devrede",
+                          body: "Pili korumak için şarj %\(info.level) seviyesinde durduruldu.",
+                          big: "%\(info.level)", symbol: "leaf.fill", tint: .systemGreen)
                 }
             case .highTemperature:
                 let active = (info.temperature ?? 0) >= Double(rule.threshold)
                 check(rule, active: active) {
-                    Alert(title: String(format: "Pil sıcaklığı yüksek: %.0f °C", info.temperature ?? 0),
+                    Alert(title: "Pil sıcaklığı yüksek",
                           body: "Mac'inizi serin bir yere alın, ağır işleri azaltın.",
-                          symbol: "thermometer.high", tint: .systemRed)
+                          big: String(format: "%.0f°", info.temperature ?? 0), symbol: "thermometer.high", tint: .systemRed)
                 }
             case .healthBelow:
                 let active = (info.healthPercent ?? 100) < Double(rule.threshold)
                 check(rule, active: active) {
                     Alert(title: "Pil sağlığı %\(rule.threshold) altına düştü",
-                          body: String(format: "Azami kapasite %%%.1f · %@", info.healthPercent ?? 0, info.conditionText),
-                          symbol: "heart.text.square", tint: .systemOrange)
+                          body: "Azami kapasite · \(info.conditionText)",
+                          big: String(format: "%%%.0f", info.healthPercent ?? 0), symbol: "heart.text.square", tint: .systemOrange)
                 }
             case .pluggedIn:
                 if let last, !last.isPluggedIn, info.isPluggedIn {
-                    var body = "%\(info.level)"
-                    if let m = info.timeToFull { body += " · Dolmasına \(Format.duration(m))" }
+                    var body = info.timeToFull.map { "Dolmasına \(Format.duration($0))" } ?? "Şarj başladı"
                     if let w = info.adapterWatts { body += " · \(w) W adaptör" }
-                    fire(rule, Alert(title: "Şarj oluyor", body: body, symbol: "bolt.fill", tint: .systemGreen))
+                    fire(rule, Alert(title: "Şarj oluyor", body: body, big: "%\(info.level)",
+                                     symbol: "bolt.fill", tint: .systemGreen))
                 }
             case .unplugged:
                 if let last, last.isPluggedIn, !info.isPluggedIn {
                     fire(rule, Alert(title: "Pil gücüne geçildi",
-                                     body: "%\(info.level)." + remaining(info),
-                                     symbol: "powerplug", tint: .systemBlue))
+                                     body: info.timeToEmpty.map { "Kalan süre \(Format.duration($0))" } ?? "Pil kullanılıyor",
+                                     big: "%\(info.level)", symbol: "powerplug", tint: .systemBlue))
                 }
             case .deviceLow:
                 break // evaluateDevices ile değerlendirilir
@@ -269,13 +334,14 @@ final class AlertManager: NSObject {
     }
 
     func evaluateDevices(_ devices: [ConnectedDevice]) {
+        guard alertsEnabled else { return }
         for rule in rules where rule.enabled && rule.kind == .deviceLow {
             for device in devices {
                 guard let level = device.level else { continue }
                 check(rule, key: "\(rule.id)-\(device.name)", active: level <= rule.threshold) {
-                    Alert(title: "\(device.name) pili azalıyor: %\(level)",
+                    Alert(title: "\(device.name) pili azalıyor",
                           body: device.detail ?? "Cihazı şarja takmayı unutmayın.",
-                          symbol: device.symbol, tint: .systemOrange)
+                          big: "%\(level)", symbol: device.symbol, tint: .systemOrange)
                 }
             }
         }
@@ -284,6 +350,8 @@ final class AlertManager: NSObject {
     struct Alert {
         var title: String
         var body: String
+        /// Büyük gösterilen değer, ör. "%5"
+        var big: String?
         var symbol: String
         var tint: NSColor
     }
@@ -308,28 +376,40 @@ final class AlertManager: NSObject {
 
     private func remaining(_ info: BatteryInfo) -> String {
         guard let m = info.timeToEmpty else { return "" }
-        return " Tahmini kalan süre: \(Format.duration(m))."
+        return " Kalan süre: \(Format.duration(m))."
     }
 
-    func sendTest(style: AlertStyle = .both) {
-        var rule = AlertRule(kind: .below)
-        rule.style = style
+    /// Bir kuralın efektlerini örnek verilerle gösterir.
+    func preview(_ rule: AlertRule) {
+        let big = rule.kind.usesThreshold ? rule.kind.format(rule.threshold) : nil
+        fire(rule, Alert(title: rule.summary, body: "Bu bir önizlemedir.", big: big,
+                         symbol: rule.kind.symbol, tint: rule.kind.tint), force: true)
+    }
+
+    func sendTest(position: ScreenPosition, notification: Bool, glow: Bool = false) {
+        let rule = AlertRule(kind: .pluggedIn, sound: "Glass", systemNotification: notification,
+                             screenPosition: position, borderGlow: glow)
         fire(rule, Alert(title: "Amper test uyarısı", body: "Bildirimler ve ekran uyarıları çalışıyor.",
-                         symbol: "bolt.fill", tint: .systemGreen))
+                         big: "%80", symbol: "bolt.fill", tint: .systemGreen), force: true)
     }
 
-    func fire(_ rule: AlertRule, _ alert: Alert) {
+    func fire(_ rule: AlertRule, _ alert: Alert, force: Bool = false) {
+        guard alertsEnabled || force else { return }
         if !rule.sound.isEmpty { NSSound(named: NSSound.Name(rule.sound))?.play() }
-        if rule.style != .notification {
-            AlertHUD.show(alert)
+        let duration = TimeInterval(max(2, rule.duration))
+        if rule.screenPosition != .none {
+            ScreenAlert.show(alert, at: rule.screenPosition, duration: duration)
         }
-        if rule.style != .screen {
+        if rule.borderGlow {
+            BorderGlow.show(color: alert.tint, duration: duration)
+        }
+        if rule.systemNotification {
             guard let center else {
                 NSLog("Amper uyarısı: \(alert.title) — \(alert.body)")
                 return
             }
             let content = UNMutableNotificationContent()
-            content.title = alert.title
+            content.title = alert.big.map { "\(alert.title) · \($0)" } ?? alert.title
             content.body = alert.body
             content.interruptionLevel = .timeSensitive
             center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))

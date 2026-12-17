@@ -8,7 +8,8 @@ struct PopoverView: View {
     let devices: DeviceMonitor
     @Bindable var settings: AppSettings
     @Bindable var alerts: AlertManager
-    var openSettings: () -> Void
+    let chargeLimit: ChargeLimitController
+    var openSettings: (SettingsPage?) -> Void
     var quit: () -> Void
 
     var body: some View {
@@ -18,7 +19,8 @@ struct PopoverView: View {
         VStack(spacing: 10) {
             HeroCard(info: info, accent: accent,
                      ticks: settings.showThresholdTicks ? alerts.levelTicks : [],
-                     limitRule: limitRuleBinding)
+                     chargeLimit: chargeLimit,
+                     openCharging: { openSettings(.charging) })
 
             if info.hasBattery && settings.showInfoSection {
                 CollapsibleCard(title: "Pil Bilgileri", symbol: "info.circle.fill", tint: .blue,
@@ -48,28 +50,13 @@ struct PopoverView: View {
                 }
             }
 
-            MenuCard(info: info, monitor: monitor, openSettings: openSettings, quit: quit)
+            MenuCard(info: info, monitor: monitor, openSettings: { openSettings(nil) }, quit: quit)
         }
         .padding(10)
         .frame(width: 340)
         .tint(accent)
         .onChange(of: settings.energyExpanded) { _, open in if open { energy.refresh() } }
         .onChange(of: settings.devicesExpanded) { _, open in if open { devices.refresh() } }
-    }
-
-    /// Paneldeki "Şarj limiti hatırlatıcısı" anahtarı ilk "şarj limitine ulaşınca" kuralına bağlıdır.
-    private var limitRuleBinding: Binding<AlertRule?> {
-        Binding(
-            get: { alerts.rules.first { $0.kind == .above } },
-            set: { newValue in
-                guard let newValue else { return }
-                if let i = alerts.rules.firstIndex(where: { $0.id == newValue.id }) {
-                    alerts.rules[i] = newValue
-                } else {
-                    alerts.rules.append(newValue)
-                }
-            }
-        )
     }
 }
 
@@ -122,7 +109,8 @@ private struct HeroCard: View {
     let info: BatteryInfo
     let accent: Color
     let ticks: [Int]
-    @Binding var limitRule: AlertRule?
+    let chargeLimit: ChargeLimitController
+    var openCharging: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,14 +197,14 @@ private struct HeroCard: View {
     // Güç satırı
     @ViewBuilder private var powerRow: some View {
         if info.isChargingPaused {
-            Button(action: PowerControl.openBatterySettings) {
+            Button(action: openCharging) {
                 row(symbol: "leaf.fill", tint: .green, title: "Duraklatıldı: Pil korunuyor") {
-                    Chip(text: "%\(info.level)", tint: .green)
+                    Chip(text: "%\(chargeLimit.isEnabled ? chargeLimit.limit : info.level)", tint: .green)
                     chevron
                 }
             }
             .buttonStyle(.plain)
-            .help("macOS Pil ayarlarını aç")
+            .help("Şarj ayarlarını aç")
         } else if info.isPluggedIn {
             row(symbol: "powerplug.fill", tint: .secondary,
                 title: info.adapterWatts.map { "\($0) W adaptör" } ?? "Adaptöre bağlı") {
@@ -233,26 +221,45 @@ private struct HeroCard: View {
         }
     }
 
-    // Şarj limiti hatırlatıcısı
-    private var limitRow: some View {
-        let rule = limitRule ?? AlertRule(kind: .above, enabled: false, sound: "Hero")
-        return row(symbol: "bell.badge", tint: .secondary, title: "Şarj limiti hatırlatıcısı") {
-            Menu {
-                ForEach([60, 70, 75, 80, 85, 90, 95], id: \.self) { value in
-                    Button("%\(value)") { var r = rule; r.threshold = value; limitRule = r }
+    // Şarj limiti: kapalıyken açma kısayolu, açıkken "bir kere %100'e şarj et"
+    @ViewBuilder private var limitRow: some View {
+        if !chargeLimit.isSupported {
+            Button(action: PowerControl.openBatterySettings) {
+                row(symbol: "leaf", tint: .secondary, title: "Şarj limiti") {
+                    Text("macOS ayarları").font(.system(size: 12)).foregroundStyle(.tertiary)
+                    chevron
                 }
-            } label: {
-                Chip(text: "%\(rule.threshold)", tint: rule.enabled ? .green : .secondary)
             }
-            .menuStyle(.button)
             .buttonStyle(.plain)
-            .fixedSize()
-            Toggle("", isOn: Binding(get: { rule.enabled }, set: { var r = rule; r.enabled = $0; limitRule = r }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        } else if chargeLimit.isEnabled {
+            row(symbol: "arrow.uturn.up.circle", tint: chargeLimit.isChargingToFull ? .blue : .secondary,
+                title: "Bir kere %100'e şarj et") {
+                Toggle("", isOn: Binding(get: { chargeLimit.isChargingToFull },
+                                         set: { chargeLimit.chargeToFullOnce($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            .help("Limit geçici olarak askıya alınır; pil dolunca kendiliğinden geri açılır")
+        } else {
+            row(symbol: "leaf", tint: .secondary, title: "Şarj limiti") {
+                Menu {
+                    ForEach(chargeLimit.availableLimits, id: \.self) { value in
+                        Button("%\(value)") { chargeLimit.setLimit(value) }
+                    }
+                } label: {
+                    Chip(text: "%\(chargeLimit.limit)", tint: .secondary)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .fixedSize()
+                Toggle("", isOn: Binding(get: { chargeLimit.isEnabled }, set: { chargeLimit.setEnabled($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            .help("Şarjı seçilen seviyede durdurur (macOS Şarj Limiti)")
         }
-        .help("Şarj bu seviyeye ulaşınca şarj aletini çıkarmanız için uyarır")
     }
 
     private var chevron: some View {
@@ -397,7 +404,7 @@ private struct BatteryDetails: View {
     }
 }
 
-private struct EnergyList: View {
+struct EnergyList: View {
     let energy: EnergyMonitor
 
     var body: some View {
@@ -446,7 +453,7 @@ private struct EnergyList: View {
     }
 }
 
-private struct DeviceList: View {
+struct DeviceList: View {
     let devices: DeviceMonitor
     let accent: Color
 

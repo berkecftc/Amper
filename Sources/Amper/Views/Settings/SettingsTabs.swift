@@ -1,40 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct SettingsView: View {
-    @Bindable var settings: AppSettings
-    @Bindable var alerts: AlertManager
-    let monitor: BatteryMonitor
-    let history: HistoryStore
-    @State private var tab = SettingsView.initialTab
-
-    /// `--settings-tab N` ile belirli bir sekmeyle açılır (deneme için).
-    private static var initialTab: Int {
-        let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--settings-tab"), i + 1 < args.count else { return 0 }
-        return Int(args[i + 1]) ?? 0
-    }
-
-    var body: some View {
-        TabView(selection: $tab) {
-            GeneralTab(settings: settings, alerts: alerts, history: history)
-                .tabItem { Label("Genel", systemImage: "gearshape") }.tag(0)
-            MenuBarTab(settings: settings, monitor: monitor)
-                .tabItem { Label("Menü Çubuğu", systemImage: "menubar.rectangle") }.tag(1)
-            PanelTab(settings: settings)
-                .tabItem { Label("Panel", systemImage: "rectangle.stack") }.tag(2)
-            AlertsTab(alerts: alerts)
-                .tabItem { Label("Uyarılar", systemImage: "bell.badge") }.tag(3)
-            HealthTab(monitor: monitor, history: history)
-                .tabItem { Label("Sağlık", systemImage: "heart.text.square") }.tag(4)
-        }
-        .frame(width: 620, height: 560)
-    }
-}
-
 // MARK: - Genel
 
-private struct GeneralTab: View {
+struct GeneralTab: View {
     @Bindable var settings: AppSettings
     let alerts: AlertManager
     let history: HistoryStore
@@ -50,13 +19,15 @@ private struct GeneralTab: View {
                         launchAtLogin = settings.launchAtLogin
                     }
             }
-            Section("Bildirimler") {
-                LabeledContent("İzin durumu") {
+            Section("Bildirimleri dene") {
+                LabeledContent("Bildirim izni") {
                     Text(permissionText).foregroundStyle(alerts.authorization == .authorized ? .green : .orange)
                 }
                 HStack {
-                    Button("Test bildirimi gönder") { alerts.sendTest(style: .notification) }
-                    Button("Ekran uyarısını dene") { alerts.sendTest(style: .screen) }
+                    Button("Bildirim") { alerts.sendTest(position: .none, notification: true) }
+                    Button("Ekran ortası") { alerts.sendTest(position: .center, notification: false) }
+                    Button("Ekran üstü") { alerts.sendTest(position: .top, notification: false) }
+                    Button("Kenar parlaması") { alerts.sendTest(position: .none, notification: false, glow: true) }
                     if alerts.authorization == .denied {
                         Button("Sistem Ayarları'nı aç") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
@@ -67,9 +38,6 @@ private struct GeneralTab: View {
             Section("Veriler") {
                 LabeledContent("Kayıtlı ölçüm", value: "\(history.samples.count) seviye · \(history.snapshots.count) sağlık")
                 Button("Geçmişi temizle…", role: .destructive) { confirmClear = true }
-            }
-            Section {
-                LabeledContent("Sürüm", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "geliştirme")
             }
         }
         .formStyle(.grouped)
@@ -95,7 +63,7 @@ private struct GeneralTab: View {
 
 // MARK: - Menü çubuğu
 
-private struct MenuBarTab: View {
+struct MenuBarTab: View {
     @Bindable var settings: AppSettings
     let monitor: BatteryMonitor
 
@@ -150,7 +118,7 @@ private struct MenuBarTab: View {
 
 // MARK: - Panel
 
-private struct PanelTab: View {
+struct PanelTab: View {
     @Bindable var settings: AppSettings
 
     var body: some View {
@@ -205,140 +173,9 @@ private struct PanelTab: View {
     }
 }
 
-// MARK: - Uyarılar
-
-private struct AlertsTab: View {
-    @Bindable var alerts: AlertManager
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Şarj bildirimleri ve uyarılar")
-                        .font(.headline)
-                    Text("Seviye uyarıları eşik geçildiğinde bir kez gelir; tekrar seçilirse durum sürdükçe hatırlatır. \"Ekranda\" stili, ekranın üstünde büyük bir uyarı kartı gösterir.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 6)
-
-                    ForEach($alerts.rules) { $rule in
-                        RuleRow(rule: $rule) {
-                            alerts.rules.removeAll { $0.id == rule.id }
-                        } test: {
-                            alerts.fire(rule, .init(title: rule.summary, body: "Bu bir deneme uyarısıdır.",
-                                                    symbol: rule.kind.symbol, tint: .systemGreen))
-                        }
-                    }
-                    if alerts.rules.isEmpty {
-                        Text("Henüz uyarı yok. Aşağıdan ekleyin.").foregroundStyle(.secondary)
-                    }
-                }
-                .padding(20)
-            }
-
-            Divider()
-            HStack {
-                Menu {
-                    ForEach(AlertKind.allCases) { kind in
-                        Button { alerts.addRule(kind) } label: { Label(kind.title, systemImage: kind.symbol) }
-                    }
-                } label: {
-                    Label("Uyarı ekle", systemImage: "plus")
-                }
-                .fixedSize()
-                Spacer()
-                Button("Varsayılanlara dön") { alerts.rules = AlertManager.defaultRules }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-        }
-    }
-}
-
-private struct RuleRow: View {
-    @Binding var rule: AlertRule
-    var delete: () -> Void
-    var test: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Toggle("", isOn: $rule.enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                Image(systemName: rule.kind.symbol)
-                    .frame(width: 22)
-                    .foregroundStyle(rule.enabled ? .green : .secondary)
-                Picker("", selection: $rule.kind) {
-                    ForEach(AlertKind.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .onChange(of: rule.kind) { _, kind in
-                    if !kind.range.contains(rule.threshold) { rule.threshold = kind.defaultThreshold }
-                }
-                if rule.kind.usesThreshold {
-                    Text(rule.kind.unit == "%" ? "%\(rule.threshold)" : "\(rule.threshold) °C")
-                        .font(.system(.body, design: .rounded).weight(.semibold))
-                        .monospacedDigit()
-                        .frame(minWidth: 44, alignment: .trailing)
-                    Stepper("", value: $rule.threshold, in: rule.kind.range).labelsHidden()
-                }
-                Spacer()
-                Button(action: test) { Image(systemName: "play.circle") }
-                    .buttonStyle(.borderless)
-                    .help("Dene")
-                Button(role: .destructive, action: delete) { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
-                    .help("Sil")
-            }
-
-            HStack(spacing: 16) {
-                option("speaker.wave.2") {
-                    Picker("", selection: $rule.sound) {
-                        Text("Sessiz").tag("")
-                        Divider()
-                        ForEach(AlertManager.availableSounds, id: \.self) { Text($0).tag($0) }
-                    }
-                    .onChange(of: rule.sound) { _, s in
-                        if !s.isEmpty { NSSound(named: NSSound.Name(s))?.play() }
-                    }
-                }
-                option("rectangle.inset.topright.filled") {
-                    Picker("", selection: $rule.style) {
-                        ForEach(AlertStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-                if rule.kind.canRepeat {
-                    option("repeat") {
-                        Picker("", selection: $rule.repeatMinutes) {
-                            ForEach(AlertManager.repeatOptions, id: \.self) { m in
-                                Text(m == 0 ? "Tekrar yok" : "\(m) dk'da bir").tag(m)
-                            }
-                        }
-                    }
-                }
-                Spacer()
-            }
-            .controlSize(.small)
-            .padding(.leading, 64)
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-        .opacity(rule.enabled ? 1 : 0.55)
-    }
-
-    private func option<P: View>(_ symbol: String, @ViewBuilder picker: () -> P) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(.secondary)
-            picker().labelsHidden().fixedSize()
-        }
-    }
-}
-
 // MARK: - Sağlık
 
-private struct HealthTab: View {
+struct HealthTab: View {
     let monitor: BatteryMonitor
     let history: HistoryStore
 

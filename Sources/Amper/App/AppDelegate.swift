@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let alerts = AlertManager()
     let energy = EnergyMonitor()
     let devices = DeviceMonitor()
+    let chargeLimit = ChargeLimitController()
+    let navigation = SettingsNavigation()
 
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -32,8 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let hosting = NSHostingController(rootView: PopoverView(
             monitor: monitor, history: history, energy: energy, devices: devices,
-            settings: settings, alerts: alerts,
-            openSettings: { [weak self] in self?.showSettings() },
+            settings: settings, alerts: alerts, chargeLimit: chargeLimit,
+            openSettings: { [weak self] page in self?.showSettings(page: page) },
             quit: { NSApp.terminate(nil) }
         ))
         hosting.sizingOptions = .preferredContentSize
@@ -45,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         monitor.onUpdate = { [weak self] info in
             guard let self else { return }
             self.history.record(info)
+            self.chargeLimit.refresh()
+            self.chargeLimit.handle(info)
             self.alerts.evaluate(info)
             self.updateIcon()
         }
@@ -62,8 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         // Geliştirme/deneme için başlatma seçenekleri
-        if CommandLine.arguments.contains("--open-settings") { showSettings() }
-        if CommandLine.arguments.contains("--test-alert") { alerts.sendTest(style: .both) }
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--settings-page"), i + 1 < args.count {
+            showSettings(page: SettingsPage(rawValue: args[i + 1]))
+        } else if args.contains("--open-settings") {
+            showSettings()
+        }
+        if CommandLine.arguments.contains("--test-alert") { alerts.sendTest(position: .center, notification: true, glow: true) }
         if CommandLine.arguments.contains("--open-panel") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self, let button = self.statusItem.button else { return }
@@ -111,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: NSPopoverDelegate
 
     func popoverWillShow(_ notification: Notification) {
+        chargeLimit.refresh()
         if settings.devicesExpanded { devices.refresh() }
         if settings.energyExpanded { energy.refresh() }
         energyTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
@@ -140,15 +150,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func showSettingsAction() { showSettings() }
 
-    func showSettings() {
+    func showSettings(page: SettingsPage? = nil) {
         popover.performClose(nil)
+        if let page { navigation.page = page }
         if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: SettingsView(
-                settings: settings, alerts: alerts, monitor: monitor, history: history
-            ))
+            let models = SettingsModels(settings: settings, alerts: alerts, monitor: monitor, history: history,
+                                        energy: energy, devices: devices, chargeLimit: chargeLimit)
+            let hosting = NSHostingController(rootView: SettingsView(models: models, navigation: navigation))
             let window = NSWindow(contentViewController: hosting)
             window.title = "Amper Ayarları"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
