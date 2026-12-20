@@ -14,6 +14,7 @@ let package = Package(
                 .linkedFramework("ServiceManagement"),
                 .linkedFramework("UserNotifications"),
                 .linkedFramework("CoreBluetooth"),
+                .linkedFramework("IOBluetooth"),
             ]
         )
     ]

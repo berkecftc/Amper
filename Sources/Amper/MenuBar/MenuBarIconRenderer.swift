@@ -9,6 +9,8 @@ enum MenuBarIconRenderer {
     struct DeviceBadge: Equatable {
         var symbol: String
         var level: Int
+        /// Cihaz bağlı değil; gösterilen son bilinen değer (soluk çizilir).
+        var stale = false
     }
 
     struct Options {
@@ -244,9 +246,11 @@ enum MenuBarIconRenderer {
 
     private static func devicePart(_ d: DeviceBadge, o: Options, template: Bool) -> [Part] {
         var parts: [Part] = []
-        let levelColor: NSColor? = template ? nil
-            : d.level <= o.criticalLevel ? .systemRed
-            : d.level <= o.lowLevel ? .systemOrange : nil
+        let alpha: CGFloat = d.stale ? 0.45 : 1
+        let levelColor: NSColor? = template ? (d.stale ? NSColor.black.withAlphaComponent(alpha) : nil)
+            : d.level <= o.criticalLevel ? NSColor.systemRed.withAlphaComponent(alpha)
+            : d.level <= o.lowLevel ? NSColor.systemOrange.withAlphaComponent(alpha)
+            : d.stale ? NSColor.labelColor.withAlphaComponent(alpha) : nil
 
         if o.deviceShowIcon, let symbol = NSImage(systemSymbolName: d.symbol, accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: "iphone", accessibilityDescription: nil) {

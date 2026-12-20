@@ -196,7 +196,7 @@ struct MenuBarPage: View {
                          info: "iPhone gibi bağlı cihazların pilini menü çubuğunda gösterin")
             VStack(alignment: .leading, spacing: 14) {
                 CardRow(symbol: "platter.2.filled.iphone", tint: .cyan, title: "Cihaz pillerini göster",
-                        subtitle: settings.menuBarDeviceNames.isEmpty
+                        subtitle: !settings.menuBarDevicesCustomized
                             ? "Otomatik: bağlı iPhone'unuz gösterilir. Aşağıdan başka cihazlar da seçebilirsiniz."
                             : "Seçtiğiniz cihazlar gösterilir") {
                     Toggle("", isOn: $settings.showDevicesInMenuBar).labelsHidden().toggleStyle(.switch)
@@ -216,7 +216,14 @@ struct MenuBarPage: View {
                             Image(systemName: device.symbol)
                                 .font(.system(size: 16))
                                 .frame(width: 26)
-                            Text(device.name)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(device.name)
+                                if let seen = device.lastSeen {
+                                    Text("Bağlı değil · son değer \(seen.formatted(.relative(presentation: .named)))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer()
                             Text("%\(device.level ?? 0)")
                                 .font(.system(.body, design: .rounded).weight(.semibold))
@@ -231,12 +238,16 @@ struct MenuBarPage: View {
                             .controlSize(.small)
                         }
                     }
-                    if !settings.menuBarDeviceNames.isEmpty {
-                        Button("Otomatik seçime dön (iPhone)") { settings.menuBarDeviceNames = [] }
+                    if settings.menuBarDevicesCustomized {
+                        Button("Otomatik seçime dön (iPhone)") { settings.resetMenuBarDevices() }
                             .buttonStyle(.link)
                             .font(.caption)
                     }
                     Divider()
+                    Toggle(isOn: $settings.showLastKnownDevices) {
+                        Text("Bağlı değilken son bilinen değeri göster")
+                        Text("iPhone Bluetooth bağlantısını sık sık kapatır; son değer soluk gösterilir")
+                    }
                     Toggle("Cihaz simgesini göster", isOn: $settings.deviceShowIcon)
                     Picker("Konum", selection: $settings.devicesOnLeft) {
                         Text("Mac pilinin solunda").tag(true)
@@ -267,7 +278,7 @@ struct MenuBarPage: View {
 
     private var shownBadges: [MenuBarIconRenderer.DeviceBadge] {
         settings.menuBarDevices(from: devices.devices).compactMap { d in
-            d.level.map { .init(symbol: d.symbol, level: $0) }
+            d.level.map { .init(symbol: d.symbol, level: $0, stale: !d.isLive) }
         }
     }
 

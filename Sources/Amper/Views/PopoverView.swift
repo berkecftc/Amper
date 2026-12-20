@@ -15,7 +15,26 @@ struct PopoverView: View {
     var body: some View {
         let info = monitor.info
         let accent = settings.accent.color(for: info, low: settings.lowLevel, critical: settings.criticalLevel)
+        // Panel ekrandan uzun olursa macOS onu menü çubuğundan koparıp kaydırıyor ve üstünü kesiyor.
+        // Bu yüzden yükseklik ekranla sınırlanır, fazlası panelin içinde kaydırılır.
+        let maxHeight = max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 40)
 
+        ViewThatFits(in: .vertical) {
+            panel(info: info, accent: accent)
+            ScrollView(.vertical) {
+                panel(info: info, accent: accent)
+            }
+            .scrollIndicators(.automatic)
+            .frame(height: maxHeight)
+        }
+        .frame(width: 340)
+        .frame(maxHeight: maxHeight)
+        .tint(accent)
+        .onChange(of: settings.energyExpanded) { _, open in if open { energy.refresh() } }
+        .onChange(of: settings.devicesExpanded) { _, open in if open { devices.refresh() } }
+    }
+
+    private func panel(info: BatteryInfo, accent: Color) -> some View {
         VStack(spacing: 10) {
             HeroCard(info: info, accent: accent,
                      ticks: settings.showThresholdTicks ? alerts.levelTicks : [],
@@ -54,9 +73,6 @@ struct PopoverView: View {
         }
         .padding(10)
         .frame(width: 340)
-        .tint(accent)
-        .onChange(of: settings.energyExpanded) { _, open in if open { energy.refresh() } }
-        .onChange(of: settings.devicesExpanded) { _, open in if open { devices.refresh() } }
     }
 }
 
@@ -500,8 +516,14 @@ struct DeviceList: View {
                             if let detail = device.detail {
                                 Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
                             }
+                            if let seen = device.lastSeen {
+                                Text("Bağlı değil · son değer \(seen.formatted(.relative(presentation: .named)))")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .opacity(device.isLive ? 1 : 0.6)
                 }
             }
         }

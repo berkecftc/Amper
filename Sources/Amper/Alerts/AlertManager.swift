@@ -337,7 +337,8 @@ final class AlertManager: NSObject {
         guard alertsEnabled else { return }
         for rule in rules where rule.enabled && rule.kind == .deviceLow {
             for device in devices {
-                guard let level = device.level else { continue }
+                // Bağlı olmayan cihazın eski değeriyle uyarı verme.
+                guard device.isLive, let level = device.level else { continue }
                 check(rule, key: "\(rule.id)-\(device.name)", active: level <= rule.threshold) {
                     Alert(title: "\(device.name) pili azalıyor",
                           body: device.detail ?? "Cihazı şarja takmayı unutmayın.",
@@ -361,6 +362,14 @@ final class AlertManager: NSObject {
         if !active {
             armed[key] = true
             lastFired[key] = nil
+            return
+        }
+        // Uygulama açılırken zaten geçerli olan durum (ör. adaptörde %84 iken "%80'e ulaşınca")
+        // her açılışta yeniden uyarı vermesin; yalnızca durum değiştiğinde uyar.
+        // Düşük pil ve sıcaklık gibi tehlike uyarıları açılışta da verilir.
+        if armed[key] == nil, ![.below, .deviceLow, .highTemperature].contains(rule.kind) {
+            armed[key] = false
+            lastFired[key] = Date()
             return
         }
         if armed[key] ?? true {

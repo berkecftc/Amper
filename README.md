@@ -42,7 +42,7 @@
 ### 🔋 Menü çubuğu: Mac pili + iPhone pili
 ![Menü çubuğunda iPhone ve Mac pili](docs/menubar-iphone.png)
 
-- **iPhone pilini menü çubuğunda görün** (📱 78%): bağlı iPhone otomatik gösterilir; isterseniz MX Master, AirPods gibi başka cihazları da seçin
+- **iPhone pilini menü çubuğunda görün** (📱 78%): iPhone otomatik gösterilir, bağlı değilken son değer soluk görünür; isterseniz MX Master, AirPods gibi başka cihazları da seçin
 - Cihaz simgesi aç/kapat, Mac pilinin **solunda veya sağında**; düşük cihaz pili turuncu/kırmızı olur
 - **5 stil:** renkli dolu pil · yüzde pilin içinde · pil + yüzde · yalnızca pil · yalnızca yüzde
 - **3 renk modu** (akıllı · her zaman renkli · tek renk) ve **8 vurgu rengi**
@@ -133,6 +133,7 @@ swift build && .build/debug/Amper --snapshot docs
 
 - **Şarj limiti** macOS 26+ ve Apple Silicon gerektirir; yalnızca macOS'un izin verdiği %80–100 değerleri (5'er adım) seçilebilir. Bunun için Apple'ın belgelenmemiş `PowerUI.framework` arayüzü kullanılır (Sistem Ayarları'nın kullandığıyla aynı); gelecekteki bir macOS sürümünde değişebilir, desteklenmiyorsa Amper bunu Şarj sayfasında belirtir.
 - **Bağlı cihazlar** üç kaynaktan okunur: Bluetooth Pil Servisi (iPhone, Logitech MX ve çoğu BLE fare/klavye), `system_profiler` (AirPods) ve IORegistry (Magic Mouse/Keyboard/Trackpad). İlk açılışta macOS **Bluetooth izni** ister. Pil servisi sunmayan cihazlar "pil bilgisi yok" olarak listelenir.
+- **iPhone pili** yalnızca macOS iPhone'a Bluetooth ile bağlıyken okunabilir; iPhone bu bağlantıyı sık sık açıp kapatır. Amper pilini bir kez okuduğu cihazı hatırlar, menzile girince kendiliğinden yeniden bağlanır ve bağlı değilken son bilinen değeri soluk gösterir (24 saate kadar).
 - Bazı Mac'ler pil sıcaklığını bildirmez; o durumda sıcaklık satırı ve uyarısı devre dışı kalır.
 - **Düşük Güç Modu** anahtarı macOS'un yönetici parolası penceresini açar.
 

@@ -124,8 +124,12 @@ final class AppSettings {
 
     // Menü çubuğunda bağlı cihazlar
     var showDevicesInMenuBar: Bool { didSet { save("showDevicesInMenuBar", showDevicesInMenuBar) } }
-    /// Seçilen cihaz adları; boşsa bağlı iPhone'lar otomatik gösterilir.
+    /// Kullanıcının seçtiği cihaz adları (yalnızca `menuBarDevicesCustomized` iken kullanılır).
     var menuBarDeviceNames: [String] { didSet { save("menuBarDeviceNames", menuBarDeviceNames) } }
+    /// false: iPhone'lar otomatik gösterilir.
+    var menuBarDevicesCustomized: Bool { didSet { save("menuBarDevicesCustomized", menuBarDevicesCustomized) } }
+    /// Bağlı olmayan cihazların son bilinen değerini soluk göster.
+    var showLastKnownDevices: Bool { didSet { save("showLastKnownDevices", showLastKnownDevices) } }
     var deviceShowIcon: Bool { didSet { save("deviceShowIcon", deviceShowIcon) } }
     var devicesOnLeft: Bool { didSet { save("devicesOnLeft", devicesOnLeft) } }
 
@@ -137,10 +141,10 @@ final class AppSettings {
     var showEnergySection: Bool { didSet { save("showEnergySection", showEnergySection) } }
     var showDevicesSection: Bool { didSet { save("showDevicesSection", showDevicesSection) } }
     var showHistorySection: Bool { didSet { save("showHistorySection", showHistorySection) } }
-    var infoExpanded: Bool { didSet { save("infoExpanded", infoExpanded) } }
-    var energyExpanded: Bool { didSet { save("energyExpanded", energyExpanded) } }
-    var devicesExpanded: Bool { didSet { save("devicesExpanded", devicesExpanded) } }
-    var historyExpanded: Bool { didSet { save("historyExpanded", historyExpanded) } }
+    var infoExpanded: Bool { didSet { save("infoExpanded", infoExpanded, notify: false) } }
+    var energyExpanded: Bool { didSet { save("energyExpanded", energyExpanded, notify: false) } }
+    var devicesExpanded: Bool { didSet { save("devicesExpanded", devicesExpanded, notify: false) } }
+    var historyExpanded: Bool { didSet { save("historyExpanded", historyExpanded, notify: false) } }
 
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
@@ -169,6 +173,8 @@ final class AppSettings {
         showMacBatteryInMenuBar = bool("showMacBatteryInMenuBar", true)
         showDevicesInMenuBar = bool("showDevicesInMenuBar", true)
         menuBarDeviceNames = d.stringArray(forKey: "menuBarDeviceNames") ?? []
+        menuBarDevicesCustomized = bool("menuBarDevicesCustomized", false)
+        showLastKnownDevices = bool("showLastKnownDevices", true)
         deviceShowIcon = bool("deviceShowIcon", true)
         devicesOnLeft = bool("devicesOnLeft", true)
 
@@ -183,29 +189,48 @@ final class AppSettings {
         energyExpanded = bool("energyExpanded", false)
         devicesExpanded = bool("devicesExpanded", true)
         historyExpanded = bool("historyExpanded", false)
+
+        // 1.4.0'da son cihaz kapatılınca ana anahtar da kapanıyordu ve seçim takılı kalıyordu.
+        // Bir kereliğine otomatik iPhone seçimine ve açık anahtara dön.
+        if d.integer(forKey: "settingsVersion") < 2 {
+            showDevicesInMenuBar = true
+            menuBarDeviceNames = []
+            menuBarDevicesCustomized = false
+            d.set(2, forKey: "settingsVersion")
+        }
     }
 
     /// Menü çubuğunda gösterilecek cihazlar (pil bilgisi olanlar).
     func menuBarDevices(from list: [ConnectedDevice]) -> [ConnectedDevice] {
         guard showDevicesInMenuBar else { return [] }
-        let withLevel = list.filter { $0.level != nil }
-        if menuBarDeviceNames.isEmpty {
-            return withLevel.filter { $0.symbol == "iphone" }
+        let usable = list.filter { $0.level != nil && ($0.isLive || showLastKnownDevices) }
+        if !menuBarDevicesCustomized {
+            return usable.filter { $0.symbol == "iphone" }
         }
-        return menuBarDeviceNames.compactMap { name in withLevel.first { $0.name == name } }
+        return menuBarDeviceNames.compactMap { name in usable.first { $0.name == name } }
     }
 
-    /// Cihaz seçimini değiştirir; ilk değişiklikte otomatik seçimden açık listeye geçilir.
+    /// Bir cihazı menü çubuğunda gösterir/gizler. İlk değişiklikte otomatik seçim
+    /// (iPhone'lar) açık bir listeye dönüştürülür; ana anahtara dokunulmaz.
     func setMenuBarDevice(_ name: String, shown: Bool, available: [ConnectedDevice]) {
-        var names = menuBarDeviceNames.isEmpty ? menuBarDevices(from: available).map(\.name) : menuBarDeviceNames
+        var names = menuBarDevicesCustomized
+            ? menuBarDeviceNames
+            : available.filter { $0.symbol == "iphone" && $0.level != nil }.map(\.name)
         names.removeAll { $0 == name }
         if shown { names.append(name) }
-        // Boş liste "otomatik" demek; hepsi kapatılırsa ana anahtarı kapat.
-        if names.isEmpty { showDevicesInMenuBar = false } else { menuBarDeviceNames = names }
+        menuBarDeviceNames = names
+        menuBarDevicesCustomized = true
     }
 
-    private func save(_ key: String, _ value: Any) {
+    func resetMenuBarDevices() {
+        menuBarDeviceNames = []
+        menuBarDevicesCustomized = false
+    }
+
+    /// - Parameter notify: false ise menü çubuğu/panel ayarları yeniden uygulanmaz
+    ///   (ör. paneldeki bir bölümü açıp kapatmak yalnızca durumu kaydeder).
+    private func save(_ key: String, _ value: Any, notify: Bool = true) {
         defaults.set(value, forKey: key)
-        onChange?()
+        if notify { onChange?() }
     }
 }

@@ -8,6 +8,10 @@ struct ConnectedDevice: Identifiable, Equatable {
     let level: Int?
     /// Ör. AirPods için "Sol %100 · Sağ %98 · Kutu %51"
     let detail: String?
+    /// Cihaz şu an bağlı değilse son okumanın zamanı (gösterilen değer son bilinen değerdir).
+    var lastSeen: Date? = nil
+
+    var isLive: Bool { lastSeen == nil }
 }
 
 /// Bluetooth cihazlarının (AirPods, Magic Mouse/Keyboard/Trackpad vb.) pil seviyelerini okur.
@@ -23,12 +27,21 @@ final class DeviceMonitor {
     @ObservationIgnored private let ble = BLEBatteryReader()
     @ObservationIgnored private var scanned: [ConnectedDevice] = []
 
+    @ObservationIgnored private let watcher = BluetoothConnectWatcher()
+
     init() {
         ble.onChange = { [weak self] in self?.merge() }
+        watcher.onConnect = { [weak self] in self?.refresh() }
+    }
+
+    /// Yalnızca Bluetooth LE pil okumalarını yeniler (ucuz; sık çağrılabilir).
+    func refreshBLE() {
+        ble.start()
     }
 
     func refresh() {
         ble.start()
+        watcher.start()
         guard !isLoading else { return }
         isLoading = true
         Task.detached(priority: .utility) {
@@ -44,20 +57,32 @@ final class DeviceMonitor {
 
     /// system_profiler/ioreg sonuçlarını BLE pil okumalarıyla birleştirir.
     private func merge() {
+        let readings = ble.readings
+        func bleSymbol(_ r: BLEBatteryReader.Reading?, fallback: String) -> String {
+            r?.model.map(Self.symbol(model:)).flatMap(Self.isApple) ?? fallback
+        }
         var result: [ConnectedDevice] = scanned.map { d in
-            guard d.level == nil, let level = ble.levels[d.name] else { return d }
+            guard d.level == nil, let r = readings[d.name] else { return d }
             // Model yalnızca Apple cihazlarını tanımak için; diğerlerinde system_profiler türü daha iyi.
-            let symbol = ble.models[d.name].map(Self.symbol(model:)).flatMap(Self.isApple) ?? d.symbol
-            return ConnectedDevice(name: d.name, symbol: symbol, level: level, detail: d.detail)
+            return ConnectedDevice(name: d.name, symbol: bleSymbol(r, fallback: d.symbol), level: r.level,
+                                   detail: d.detail, lastSeen: ble.live.contains(d.name) ? nil : r.updated)
         }
-        for (name, level) in ble.levels where !result.contains(where: { $0.name == name }) {
-            let symbol = ble.models[name].map(Self.symbol(model:)) ?? Self.symbol(name: name, type: "")
-            result.append(ConnectedDevice(name: name, symbol: symbol, level: level, detail: nil))
+        for (name, r) in readings where !result.contains(where: { $0.name == name }) {
+            let isLive = ble.live.contains(name)
+            // Bağlı olmayan cihazların son değeri 24 saat gösterilir.
+            guard isLive || Date().timeIntervalSince(r.updated) < 24 * 3600 else { continue }
+            let symbol = r.model.map(Self.symbol(model:)) ?? Self.symbol(name: name, type: "")
+            result.append(ConnectedDevice(name: name, symbol: symbol, level: r.level, detail: nil,
+                                          lastSeen: isLive ? nil : r.updated))
         }
-        // Pil bilgisi olanlar önce gelsin; aynı ada sahip kayıtlardan bilgisi olanı tut.
+        // Pil bilgisi olanlar önce, bağlı olanlar önce gelsin; aynı ada sahip kayıtlardan bilgisi olanı tut.
         var seen = Set<String>()
         let unique = result
-            .sorted { ($0.level != nil ? 0 : 1) < ($1.level != nil ? 0 : 1) }
+            .sorted { a, b in
+                let ka = (a.level != nil ? 0 : 2) + (a.isLive ? 0 : 1)
+                let kb = (b.level != nil ? 0 : 2) + (b.isLive ? 0 : 1)
+                return ka < kb
+            }
             .filter { seen.insert($0.name).inserted }
         if unique != devices {
             devices = unique
