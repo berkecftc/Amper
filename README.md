@@ -92,7 +92,7 @@ Kenar çubuklu ayarlar penceresi: **Genel, Uyarılar, Menü Çubuğu, Şarj, Cih
 ### Hazır sürüm
 [Releases](../../releases) sayfasından `Amper.zip` dosyasını indirin, açın ve `Amper.app`'i **Uygulamalar** klasörüne taşıyın.
 
-> Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS uyarı verebilir.
+> Uygulama Apple Developer ID ile imzalıdır ancak henüz Apple noter onayından (notarization) geçmedi; bu yüzden ilk açılışta macOS uyarı verebilir.
 > Uygulamaya sağ tıklayıp **Aç**'ı seçin veya şunu çalıştırın:
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/Amper.app
@@ -109,6 +109,12 @@ open build/Amper.app
 ```
 
 `./scripts/build-app.sh --zip` ayrıca dağıtım için `build/Amper.zip` üretir.
+
+Betik, anahtar zincirinde **Developer ID Application** sertifikası varsa uygulamayı onunla (hardened runtime ve zaman damgasıyla) imzalar, yoksa geçici imza kullanır. Noter onayı için bir kez `xcrun notarytool store-credentials <profil>` çalıştırın, sonra:
+
+```bash
+NOTARY_PROFILE=<profil> ./scripts/build-app.sh --zip
+```
 
 ## Nasıl çalışır?
 

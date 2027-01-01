@@ -2,6 +2,11 @@
 # Amper.app'i derler ve build/ klasörüne paketler.
 #   ./scripts/build-app.sh            -> build/Amper.app
 #   ./scripts/build-app.sh --zip      -> ayrıca build/Amper.zip
+#
+# İmza: anahtar zincirindeki "Developer ID Application" sertifikası kullanılır,
+# yoksa geçici (ad-hoc) imzaya düşülür.
+#   SIGN_IDENTITY="…"   -> belirli bir sertifika ("-" = ad-hoc)
+#   NOTARY_PROFILE="…"  -> Apple noter onayı (xcrun notarytool store-credentials ile kaydedilen profil)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,8 +43,24 @@ if [[ ! -f Resources/AppIcon.icns ]]; then
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-echo "▸ İmzalanıyor (ad-hoc)…"
-codesign --force --deep --sign - "$APP" >/dev/null
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')}"
+if [[ -n "$IDENTITY" && "$IDENTITY" != "-" ]]; then
+  echo "▸ İmzalanıyor (Developer ID)…"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+else
+  echo "▸ İmzalanıyor (ad-hoc)…"
+  codesign --force --sign - "$APP"
+fi
+codesign --verify --strict "$APP"
+
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  echo "▸ Apple noter onayı bekleniyor…"
+  TMP_ZIP=$(mktemp -d)/Amper.zip
+  ditto -c -k --keepParent "$APP" "$TMP_ZIP"
+  xcrun notarytool submit "$TMP_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP"
+  rm -f "$TMP_ZIP"
+fi
 
 if [[ "${1:-}" == "--zip" ]]; then
   rm -f build/Amper.zip
